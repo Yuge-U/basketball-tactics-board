@@ -42,7 +42,7 @@ async function courtPoint(page, item) {
     {name:'legacy-entry',width:1024,height:768,dpr:2,entry:'Basketball_Tactics_Board.html'}
   ].filter(config=>!process.env.CANVAS_CONFIG||process.env.CANVAS_CONFIG===config.name)) {
    const label=engine+' '+config.name;
-   const context = await browser.newContext({viewport:{width:config.width,height:config.height},deviceScaleFactor:config.dpr,hasTouch:config.name!=='desktop',serviceWorkers:'block'});
+   const context = await browser.newContext({viewport:{width:config.width,height:config.height},deviceScaleFactor:config.dpr,hasTouch:config.name!=='desktop',isMobile:config.name==='touch',serviceWorkers:'block'});
    await context.addInitScript(() => {
     localStorage.setItem('basketball-tactics-terms-v1',JSON.stringify({version:'1.0',acceptedAt:'2026-10-01T00:00:00Z'}));
     localStorage.setItem('basketball-tactics-guide-v1',JSON.stringify({version:'1.0',completedAt:'2026-10-01T00:00:00Z'}));
@@ -58,6 +58,27 @@ async function courtPoint(page, item) {
     return route.continue();
    });
    const page=await context.newPage(); page.setDefaultTimeout(15000);
+   const touch = config.name === 'touch';
+   const tapCourt = point => touch ? page.touchscreen.tap(point.x,point.y) : page.mouse.click(point.x,point.y);
+   const textPoint = async item => courtPoint(page, touch ? await page.evaluate(item => ({x:item.x-getTextBounds(item).width/4,y:item.y}),item) : item);
+   const editText = async item => {const point=await textPoint(item);if(touch)await page.touchscreen.tap(point.x,point.y);else await page.mouse.dblclick(point.x,point.y);};
+   // Keep native touch down/up and active pointer capture; insert deterministic jitter,
+   // drag or cancellation before release so the same checks run in both engines.
+   const touchGesture = async (point,moves=[],cancel=false,extraTouch=false) => {
+    await page.evaluate(({moves,cancel,extraTouch}) => {
+     // The browser cannot see injected movement/cancellation; prevent the native
+     // tap recognizer from inventing a mouse double-click for these fixtures.
+     window.ignoreInjectedTouchDoubleClick=event=>{event.preventDefault();event.stopImmediatePropagation();};
+     canvas.addEventListener('dblclick',window.ignoreInjectedTouchDoubleClick,true);
+     canvas.addEventListener('pointerup',event => {
+      if(extraTouch)canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerId:event.pointerId+1,pointerType:'touch',isPrimary:false,buttons:1,clientX:event.clientX+20,clientY:event.clientY}));
+      for(const move of moves)canvas.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,cancelable:true,pointerId:event.pointerId,pointerType:'touch',isPrimary:true,buttons:1,clientX:event.clientX+move.dx,clientY:event.clientY+move.dy}));
+      if(cancel){event.stopImmediatePropagation();canvas.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:event.pointerId,pointerType:'touch',isPrimary:true,clientX:event.clientX,clientY:event.clientY}));}
+     },{once:true,capture:true});
+    },{moves,cancel,extraTouch});
+    await page.touchscreen.tap(point.x,point.y);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>{canvas.removeEventListener('dblclick',window.ignoreInjectedTouchDoubleClick,true);delete window.ignoreInjectedTouchDoubleClick;resolve();})));
+   };
    let prompts=0;
    page.on('pageerror',e=>errors.push({label,message:e.message}));
    page.on('crash',()=>errors.push({label,message:'browser page crashed'}));
@@ -72,14 +93,14 @@ async function courtPoint(page, item) {
     await page.locator('.focus-tool-button[data-tool="text"]').click();
     await page.locator('#focusEditorToggleButton').click();
     const p=await courtPoint(page);
-    await page.mouse.click(p.x,p.y);
+    await tapCourt(p);
     if(baseline) {
       await page.waitForFunction(()=>getActiveStep().texts.length===1);
       await page.evaluate(()=>{window.canvasAllocations=0;for(let i=0;i<20;i++)resizeCanvas();});
       console.log('BASELINE',label,JSON.stringify({nativePrompts:prompts,unchangedSizeAllocations:await page.evaluate(()=>canvasAllocations)}));
       continue;
     }
-    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v57');});
+    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v58');});
     if(config.name==='desktop')await page.screenshot({path:path.join(root,'reports','text-save',engine+'-text-entry.png')});
     const input=page.locator('#courtTextInput');
     await input.fill('スクリーン ');await input.pressSequentially('123');
@@ -91,8 +112,8 @@ async function courtPoint(page, item) {
     await check(label,'T03 submit draws and autosaves Japanese text',async()=>{assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123');assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(AUTOSAVE_KEY)).steps[0].texts[0].text),'スクリーン 123');assert(await page.evaluate(()=>isFocusMode));});
     await page.evaluate(()=>{window.canvasAllocations=0;for(let i=0;i<20;i++)resizeCanvas();});
     await check(label,'T04 unchanged viewport does not reallocate the canvas',async()=>assert.equal(await page.evaluate(()=>canvasAllocations),0));
-    const item=await page.evaluate(()=>({...getActiveStep().texts[0]})), edit=await courtPoint(page,item);
-    await page.mouse.dblclick(edit.x,edit.y);
+    const item=await page.evaluate(()=>({...getActiveStep().texts[0]}));
+    await editText(item);
     await page.locator('#courtTextDialog').waitFor({state:'visible'});
     await input.fill('変更後のテキスト');
     const beforeUndo=await page.evaluate(()=>undoStack.length);
@@ -101,13 +122,64 @@ async function courtPoint(page, item) {
     await input.fill('変更後のテキスト');await page.locator('#applyCourtTextButton').click();
     await check(label,'T06 existing text edit keeps its position and style',async()=>{const edited=await page.evaluate(()=>({...getActiveStep().texts[0]}));assert.equal(edited.text,'変更後のテキスト');for(const key of ['id','x','y','font','color','outline','scale','rotation'])assert.equal(edited[key],item[key]);});
     await page.evaluate(()=>undo());await check(label,'T07 court undo restores previous text',async()=>assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123'));
-    await page.mouse.dblclick(edit.x,edit.y);await input.fill('破棄する入力');await page.locator('#cancelCourtTextButton').click();
+    await editText(item);await input.fill('破棄する入力');await page.locator('#cancelCourtTextButton').click();
     await check(label,'T08 cancel does not mutate or save text',async()=>assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123'));
-    await page.mouse.dblclick(edit.x,edit.y);await input.fill('   ');await page.locator('#applyCourtTextButton').click();
+    await editText(item);await input.fill('   ');await page.locator('#applyCourtTextButton').click();
     await check(label,'T09 blank input does not mutate text',async()=>assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123'));
-    await page.mouse.dblclick(edit.x,edit.y);await page.locator('#courtTextDialog').waitFor({state:'visible'});const nativeFullscreen=await page.evaluate(()=>Boolean(document.fullscreenElement));await input.press('Escape');
+    await editText(item);await page.locator('#courtTextDialog').waitFor({state:'visible'});const nativeFullscreen=await page.evaluate(()=>Boolean(document.fullscreenElement));await input.press('Escape');
     await page.waitForFunction(()=>!document.getElementById('courtTextDialog').open||!document.fullscreenElement);
     await check(label,'T10 Escape preserves text across native fullscreen handling',async()=>{if(await page.locator('#courtTextDialog').isVisible()){assert(nativeFullscreen);assert.equal(await page.evaluate(()=>Boolean(document.fullscreenElement)),false);assert.equal(await input.inputValue(),'スクリーン 123');await page.locator('#cancelCourtTextButton').click();}await page.locator('#courtTextDialog').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123');});
+    if(touch) {
+     const point=await textPoint(item), history=await page.evaluate(()=>undoStack.length);
+     await touchGesture(point,[{dx:3,dy:2},{dx:-2,dy:1}]);
+     await page.locator('#courtTextDialog').waitFor({state:'visible'});
+     await check(label,'T20 touch jitter opens a focused editor without moving text or history',async()=>{
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'courtTextInput');
+      assert.deepEqual(await page.evaluate(()=>({...getActiveStep().texts[0]})),item);
+      assert.equal(await page.evaluate(()=>undoStack.length),history);
+      assert.equal(await page.evaluate(()=>Boolean(dragSession)),false);
+     });
+     await page.locator('#cancelCourtTextButton').click();
+     await touchGesture(point,[{dx:40,dy:0}]);
+     await check(label,'T21 touch drag moves and autosaves text without opening the editor',async()=>{
+      assert.equal(await page.locator('#courtTextDialog').isVisible(),false);
+      assert.notEqual(await page.evaluate(()=>getActiveStep().texts[0].x),item.x);
+      assert.equal(await page.evaluate(()=>undoStack.length),history+1);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(AUTOSAVE_KEY)).steps[0].texts[0].x),await page.evaluate(()=>getActiveStep().texts[0].x));
+     });
+     await page.evaluate(()=>undo());
+     await touchGesture(point,[{dx:40,dy:0},{dx:0,dy:0}]);
+     await check(label,'T22 a drag returning to its start still does not open the editor',async()=>assert.equal(await page.locator('#courtTextDialog').isVisible(),false));
+     await page.evaluate(()=>undo());
+     await touchGesture(point,[],true);
+     await check(label,'T23 cancelled touch never opens the editor or changes text',async()=>{
+      assert.equal(await page.locator('#courtTextDialog').isVisible(),false);
+      assert.deepEqual(await page.evaluate(()=>({...getActiveStep().texts[0]})),item);
+      assert.equal(await page.evaluate(()=>Boolean(dragSession)),false);
+     });
+     await touchGesture(point,[],false,true);
+     await check(label,'T26 multi-touch does not open an editor or replace the primary drag',async()=>{
+      assert.equal(await page.locator('#courtTextDialog').isVisible(),false);
+      assert.deepEqual(await page.evaluate(()=>({...getActiveStep().texts[0]})),item);
+      assert.equal(await page.evaluate(()=>Boolean(dragSession)),false);
+     });
+     for(const transform of ['resize','rotate']) {
+      const handle=await page.evaluate(transform=>{const target={type:'text',id:getActiveStep().texts[0].id};selectedCanvasItem=target;const text=getSelectedCanvasItem(target),size=getCanvasItemSize(target,text);render();return itemLocalToCourt(text,transform==='resize'?size.width/2:0,transform==='resize'?size.height/2:-size.height/2-28/Math.max(0.01,viewport.scale));},transform);
+      const handlePoint=await courtPoint(page,handle);await page.touchscreen.tap(handlePoint.x,handlePoint.y);
+      await check(label,`T24 ${transform} handle tap preserves manipulation without opening text`,async()=>assert.equal(await page.locator('#courtTextDialog').isVisible(),false));
+     }
+     await page.evaluate(()=>setTool('text'));await tapCourt(await courtPoint(page,{x:650,y:650}));
+     await input.fill('A');await page.locator('#applyCourtTextButton').click();
+     const shortText=await page.evaluate(()=>({...getActiveStep().texts.at(-1)}));
+     const shortPoint=await courtPoint(page,shortText);await page.touchscreen.tap(shortPoint.x,shortPoint.y);
+     await page.locator('#courtTextDialog').waitFor({state:'visible'});
+     await check(label,'T27 selected short text edits at its center despite overlapping handle hit areas',async()=>{
+      assert.equal(await input.inputValue(),'A');
+      assert.equal(await page.locator('#courtTextTitle').textContent(),'テキストを編集');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'courtTextInput');
+     });
+     await page.locator('#cancelCourtTextButton').click();await page.evaluate(()=>undo());
+    }
     await page.evaluate(()=>setFocusMode(false));await page.waitForFunction(()=>!isFocusMode);
     await page.locator('#playName').fill('合成保存テスト');
     await page.evaluate(()=>{saveFixture.connected=true;updateOneDriveInterface();});
@@ -127,8 +199,15 @@ async function courtPoint(page, item) {
     await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.appReady==='true');
     await visibleApp(page);
     await check(label,'T16 reopen retains text and auth marker',async()=>{assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'スクリーン 123');assert.equal(await page.evaluate(()=>localStorage.getItem('synthetic-auth-preserve')),'unchanged');assert.equal(prompts,0);});
-    await page.locator('[data-tool="text"]').first().click();const normal=await courtPoint(page,{x:550,y:550});await page.mouse.click(normal.x,normal.y);await input.fill('通常画面の文字');await page.locator('#applyCourtTextButton').click();
+    await page.locator('[data-tool="text"]').first().click();const normal=await courtPoint(page,{x:550,y:550});await tapCourt(normal);await input.fill('通常画面の文字');await page.locator('#applyCourtTextButton').click();
     await check(label,'T17 normal view uses the same text entry and preserves existing text',async()=>{assert.deepEqual(await page.evaluate(()=>getActiveStep().texts.map(t=>t.text)),['スクリーン 123','通常画面の文字']);});
+    if(touch) {
+     const normalText=await page.evaluate(()=>({...getActiveStep().texts[1]}));
+     await editText(normalText);await page.locator('#courtTextDialog').waitFor({state:'visible'});
+     await input.fill('通常画面で編集');await page.locator('#applyCourtTextButton').click();
+     await check(label,'T25 normal view text opens and edits with a real touch tap',async()=>assert.equal(await page.evaluate(()=>getActiveStep().texts[1].text),'通常画面で編集'));
+     await page.evaluate(()=>undo());
+    }
     await page.locator('#addStepButton').click();await page.locator('#previousFrameButton').click();await page.locator('#nextFrameButton').click();
     await check(label,'T18 step copy and frame controls retain text',async()=>{assert.equal(await page.evaluate(()=>state.steps.length),2);assert.deepEqual(await page.evaluate(()=>getActiveStep().texts.map(t=>t.text)),['スクリーン 123','通常画面の文字']);assert.equal(await page.evaluate(()=>localStorage.getItem('synthetic-auth-preserve')),'unchanged');});
     const racePoint=await courtPoint(page,await page.evaluate(()=>({...getActiveStep().texts[0]})));
