@@ -103,6 +103,8 @@ const MIN_SPEED = 0.5;
 const MAX_SPEED = 2;
 // コート上へ配置するテキストの標準サイズを定義します。
 const TEXT_FONT_SIZE = 34;
+// 指の小さな揺れを移動とみなさない画面上の距離（CSS px）です。
+const TEXT_TAP_SLOP = 8;
 // 配置テキストで選べる一般的なフォントを定義します。
 const TEXT_FONTS = {
   gothic: {
@@ -173,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v57";
+const APP_VERSION = "v58";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -3464,6 +3466,12 @@ function clonePlayerPositionMap(players) {
 
 // Pointer押下を処理します。
 function handlePointerDown(event) {
+  // 2本目の指で操作を置き換えず、複数指の操作から編集を開かないようにします。
+  if (event.pointerType === "touch" && !event.isPrimary) {
+    if (dragSession) dragSession.textTapStart = null;
+    event.preventDefault();
+    return;
+  }
   // preventDefaultで入力欄のフォーカスが残らないよう、コートへ操作を戻します。
   canvas.focus({ preventScroll: true });
   // 再生中は編集を止めます。
@@ -3503,10 +3511,17 @@ function handlePointerDown(event) {
         syncTextOutlineButtons();
       }
       const itemSize = canvasItem ? getCanvasItemSize(target, canvasItem) : null;
+      const handlePoint = transform && canvasItem ? (transform === "resize"
+        ? itemLocalToCourt(canvasItem, itemSize.width / 2, itemSize.height / 2)
+        : itemLocalToCourt(canvasItem, 0, -itemSize.height / 2 - 28 / Math.max(0.01, viewport.scale))) : null;
       // ドラッグ前の状態を保存します。
       dragSession = {
         // 操作中Pointer IDを保存します。
         pointerId: event.pointerId,
+        // 短い文字にハンドルの判定が重なっても、文字上のタップは編集できます。
+        textTapStart: event.pointerType === "touch" && target.type === "text" && findTextAt(rawPoint)?.id === target.id
+          && (!handlePoint || distance(rawPoint, canvasItem) < distance(rawPoint, handlePoint))
+          ? { x: event.clientX, y: event.clientY } : null,
         // ドラッグ対象を保存します。
         target,
         // 途中で別のボールに近づいても持ち替えず、開始時の所持ボールだけを追従させます。
@@ -3654,6 +3669,11 @@ function handleCanvasDoubleClick(event) {
     // 処理を終了します。
     return;
   }
+  editCourtText(textItem);
+}
+
+// マウスとタッチで同じ入力・履歴処理を使います。
+function editCourtText(textItem) {
   // 現在文字を全画面内の入力欄で編集します。
   openCourtTextDialog(textItem.text, (editedText) => {
     if (!getActiveStep().texts.includes(textItem)) return;
@@ -3727,6 +3747,9 @@ function handlePointerMove(event) {
   const point = pointerToCourt(event);
   // ドラッグ中の場合を処理します。
   if (dragSession && dragSession.pointerId === event.pointerId) {
+    // タッチの揺れでは位置や履歴を変えず、しきい値を超えた後だけドラッグします。
+    if (dragSession.textTapStart && !dragSession.moved
+      && Math.hypot(event.clientX - dragSession.textTapStart.x, event.clientY - dragSession.textTapStart.y) <= TEXT_TAP_SLOP) return;
     // 現在のSTEPを取得します。
     const step = getActiveStep();
     // 対象が選手の場合を処理します。
@@ -3846,8 +3869,14 @@ function handlePointerMove(event) {
 
 // Pointer終了を処理します。
 function handlePointerUp(event) {
+  let tappedText = null;
   // ドラッグ中の場合を処理します。
   if (dragSession && dragSession.pointerId === event.pointerId) {
+    // 中断・ドラッグ・文字外のハンドル操作では編集を開きません。
+    if (event.type === "pointerup" && dragSession.textTapStart && !dragSession.moved && !playbackTimer
+      && Math.hypot(event.clientX - dragSession.textTapStart.x, event.clientY - dragSession.textTapStart.y) <= TEXT_TAP_SLOP) {
+      tappedText = getActiveStep().texts.find((item) => item.id === dragSession.target.id);
+    }
     // 実際に移動した場合だけ履歴へ保存します。
     if (dragSession.moved) {
       // 変更前状態を履歴へ追加します。
@@ -3918,6 +3947,8 @@ function handlePointerUp(event) {
     // Pointerキャプチャを解除します。
     canvas.releasePointerCapture(event.pointerId);
   }
+  // iOSのキーボードを開けるよう、指を離したイベント内で同期的にフォーカスします。
+  if (tappedText) editCourtText(tappedText);
 }
 
 // 描画点列から近すぎる点を除いて軽量化します。
