@@ -260,6 +260,84 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             }
             await page.locator('#exitFocusButton').click();
           });
+          await check(label, 'P14 long text stays at its tapped position and can be moved across the whole canvas', async () => {
+            await fixture(page);
+            await page.evaluate(() => setTool('text'));
+            await page.locator('#tacticsCanvas').scrollIntoViewIfNeeded();
+            const box = await page.locator('#tacticsCanvas').boundingBox();
+            const x = box.x + 7, y = box.y + box.height / 2;
+            if (config.name === 'desktop') await page.mouse.click(x, y);
+            else await page.touchscreen.tap(x, y);
+            await page.locator('#courtTextInput').fill('ボールを持たない選手の動き'.repeat(3));
+            await page.locator('#applyCourtTextButton').click();
+            const item = (await snapshot(page)).steps[0].texts[0];
+            const pos = await courtPoint(page, item);
+            assert(Math.abs(pos.x - x) < 2 && Math.abs(pos.y - y) < 2);
+            await page.evaluate(() => editCourtText(getActiveStep().texts[0]));
+            await page.locator('#courtTextInput').fill('スクリーンのタイミング'.repeat(6));
+            await page.locator('#applyCourtTextButton').click();
+            const edited = (await snapshot(page)).steps[0].texts[0];
+            assert.equal(edited.x, item.x); assert.equal(edited.y, item.y);
+            await page.mouse.move(pos.x, pos.y); await page.mouse.down();
+            await page.mouse.move(box.x + box.width - 6, y, { steps: 5 }); await page.mouse.up();
+            const moved = (await snapshot(page)).steps[0].texts[0];
+            assert(Math.abs((await courtPoint(page, moved)).x - (box.x + box.width - 6)) < 3);
+            await page.evaluate(() => undo()); assert.deepEqual((await snapshot(page)).steps[0].texts[0], edited);
+            await page.evaluate(() => redo()); assert.deepEqual((await snapshot(page)).steps[0].texts[0], moved);
+            await page.reload(); await ready(page); assert.deepEqual((await snapshot(page)).steps[0].texts[0], moved);
+          });
+          await check(label, 'P15 oversized rotated text, images and videos move to the margin with reachable handles', async () => {
+            await page.locator('#maximizeCourtButton').click();
+            await page.waitForFunction(() => isFocusMode && Math.abs(viewport.cssHeight - innerHeight) < 2);
+            for (const kind of ['text', 'image', 'video']) {
+              await fixture(page);
+              const point = await page.evaluate(kind => {
+                const step = getActiveStep(), item = { id: 'large', x: 460, y: 520, rotation: 0.35 };
+                if (kind === 'text') {
+                  step.texts.push({ ...item, text: 'ロングパスのタイミング', color: 'black', fontSize: 60, scale: 5 });
+                } else {
+                  mediaElementCache.set(item.id, { status: 'loading' });
+                  step.media.push({ ...item, type: kind, width: 2800, height: 1800 });
+                }
+                render();
+                return item;
+              }, kind);
+              const start = await courtPoint(page, point), box = await page.locator('#tacticsCanvas').boundingBox();
+              await page.mouse.move(start.x, start.y); await page.mouse.down();
+              await page.mouse.move(box.x + box.width - 5, box.y + box.height - 6, { steps: 4 }); await page.mouse.up();
+              const result = await page.evaluate(() => {
+                const item = getSelectedCanvasItem(), handles = getCanvasItemHandles(item, getCanvasItemSize(selectedCanvasItem, item));
+                return { item, handles, hits: [findCanvasItemTransformHandle(handles.rotate), findCanvasItemTransformHandle(handles.resize)] };
+              });
+              const end = await courtPoint(page, result.item);
+              assert(Math.abs(end.x - (box.x + box.width - 5)) < 3 && Math.abs(end.y - (box.y + box.height - 6)) < 3, kind);
+              assert.deepEqual(result.hits, ['rotate', 'resize']);
+              for (const h of Object.values(result.handles)) {
+                const pos = await courtPoint(page, h);
+                assert(pos.x >= box.x + 9 && pos.y >= box.y + 9 && pos.x <= box.x + box.width - 9 && pos.y <= box.y + box.height - 9);
+              }
+            }
+          });
+          await check(label, 'P16 markers and hand-drawn lines use the same visible margins', async () => {
+            await fixture(page);
+            const box = await page.locator('#tacticsCanvas').boundingBox();
+            const step = (await snapshot(page)).steps[0];
+            for (const [name, index, fraction] of [['players', 0, 0.3], ['balls', 2, 0.5], ['cones', 0, 0.7]]) {
+              const start = await courtPoint(page, step[name][index]);
+              const x = box.x + 5, y = box.y + box.height * fraction;
+              await page.mouse.move(start.x, start.y); await page.mouse.down();
+              await page.mouse.move(x, y, { steps: 4 }); await page.mouse.up();
+              const pos = await courtPoint(page, (await snapshot(page)).steps[0][name][index]);
+              assert(Math.abs(pos.x - x) < 2 && Math.abs(pos.y - y) < 2, name);
+            }
+            await page.evaluate(() => setTool('free'));
+            await page.mouse.move(box.x + 5, box.y + 100); await page.mouse.down();
+            await page.mouse.move(box.x + box.width - 5, box.y + 100, { steps: 6 }); await page.mouse.up();
+            const line = (await snapshot(page)).steps[0].lines[0];
+            assert(Math.abs((await courtPoint(page, line.start)).x - box.x - 5) < 2);
+            assert(Math.abs((await courtPoint(page, line.end)).x - (box.x + box.width - 5)) < 2);
+            await page.locator('#exitFocusButton').click();
+          });
           await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '.png'), fullPage: true });
         } catch (error) { errors.push({ label, message: error.stack }); console.error('FAIL', label, error.message); }
         finally { await context.close(); }

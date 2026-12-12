@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v59";
+const APP_VERSION = "v60";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -2529,14 +2529,6 @@ function getTextBounds(textItem) {
   return { left: textItem.x - width / 2, right: textItem.x + width / 2, top: textItem.y - height / 2, bottom: textItem.y + height / 2, width, height };
 }
 
-// テキスト位置をコート内へ収めます。
-function clampTextPosition(textItem, point) {
-  // テキストの大きさを取得します。
-  const bounds = getTextBounds({ ...textItem, x: 0, y: 0 });
-  // 回転後も含めて外周余白内へ収めます。
-  return clampCanvasItemCenter(point, bounds.width, bounds.height);
-}
-
 // コート上へ自由配置したテキストを描きます。
 function drawCourtText(ctx, textItem) {
   // 描画状態を保存します。
@@ -2618,22 +2610,18 @@ function getSelectedCanvasItem(target = selectedCanvasItem) {
   return null;
 }
 
-// 回転後の素材全体が現在見えているCanvas内へ収まる中心位置を返します。
-function clampCanvasItemCenter(point, width, height) {
-  // 最大表示時に生まれるコート外の余白も素材配置スペースとして使います。
-  const safeScale = Math.max(0.01, Number(viewport.scale) || 1);
-  const bounds = {
-    minX: -viewport.offsetX / safeScale - COURT_OUTER_MARGIN,
-    maxX: (viewport.cssWidth - viewport.offsetX) / safeScale - COURT_OUTER_MARGIN,
-    minY: -viewport.offsetY / safeScale - COURT_OUTER_MARGIN,
-    maxY: (viewport.cssHeight - viewport.offsetY) / safeScale - COURT_OUTER_MARGIN
-  };
-  const radius = Math.hypot(width, height) / 2;
-  const maximumRadius = Math.min((bounds.maxX - bounds.minX) / 2, (bounds.maxY - bounds.minY) / 2);
-  const margin = Math.min(radius, maximumRadius);
+// 手動配置は素材の大きさに関係なく、余白を含むCanvasの端まで中心を動かせます。
+// 操作用ハンドルだけは、指でつかめるように表示端から少し内側に置きます。
+function clampCanvasPoint(point, insetPx = 0) {
+  const { scale, offsetX, offsetY, cssWidth, cssHeight } = viewport;
+  if (scale <= 0) return { x: point.x, y: point.y };
+  const minX = (insetPx - offsetX) / scale - COURT_OUTER_MARGIN;
+  const maxX = (cssWidth - insetPx - offsetX) / scale - COURT_OUTER_MARGIN;
+  const minY = (insetPx - offsetY) / scale - COURT_OUTER_MARGIN;
+  const maxY = (cssHeight - insetPx - offsetY) / scale - COURT_OUTER_MARGIN;
   return {
-    x: Math.max(bounds.minX + margin, Math.min(bounds.maxX - margin, point.x)),
-    y: Math.max(bounds.minY + margin, Math.min(bounds.maxY - margin, point.y))
+    x: Math.max(minX, Math.min(maxX, point.x)),
+    y: Math.max(minY, Math.min(maxY, point.y))
   };
 }
 
@@ -2775,21 +2763,23 @@ function drawCanvasItemSelection(ctx) {
   const size = getCanvasItemSize(selectedCanvasItem, item);
   const handleRadius = 9 / Math.max(0.01, viewport.scale);
   ctx.save();
-  ctx.translate(item.x, item.y);
-  ctx.rotate(Number(item.rotation) || 0);
   ctx.strokeStyle = "#2563eb";
   ctx.lineWidth = 2 / Math.max(0.01, viewport.scale);
+  ctx.save();
+  ctx.translate(item.x, item.y);
+  ctx.rotate(Number(item.rotation) || 0);
   ctx.setLineDash([7 / Math.max(0.01, viewport.scale), 5 / Math.max(0.01, viewport.scale)]);
   ctx.strokeRect(-size.width / 2, -size.height / 2, size.width, size.height);
-  ctx.setLineDash([]);
+  ctx.restore();
+  const { resize, rotate } = getCanvasItemHandles(item, size);
+  // 回転ハンドルの短い軸は素材の中心方向に描きます。
+  const angle = Math.atan2(item.y - rotate.y, item.x - rotate.x);
+  const stem = 28 / Math.max(0.01, viewport.scale);
   ctx.beginPath();
-  ctx.moveTo(0, -size.height / 2);
-  ctx.lineTo(0, -size.height / 2 - 28 / Math.max(0.01, viewport.scale));
+  ctx.moveTo(rotate.x + Math.cos(angle) * stem, rotate.y + Math.sin(angle) * stem);
+  ctx.lineTo(rotate.x, rotate.y);
   ctx.stroke();
-  const resize = { x: size.width / 2, y: size.height / 2 };
-  const rotate = { x: 0, y: -size.height / 2 - 28 / Math.max(0.01, viewport.scale) };
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#2563eb";
   [resize, rotate].forEach((handle) => {
     ctx.beginPath();
     ctx.arc(handle.x, handle.y, handleRadius, 0, Math.PI * 2);
@@ -2799,23 +2789,43 @@ function drawCanvasItemSelection(ctx) {
   ctx.restore();
 }
 
-// 選択素材の変形ハンドル上にPointerがあるか確認します。
+// 素材が画面からはみ出しても、ハンドルだけを見える位置に移します。
+// 描画と当たり判定には必ず同じ位置を使います。
+function getCanvasItemHandles(item, size) {
+  const scale = Math.max(0.01, viewport.scale);
+  const gap = 36 / scale;
+  const fit = (x, y) => clampCanvasPoint(itemLocalToCourt(item, x, y), 12);
+  let rotate = fit(0, -size.height / 2 - 28 / scale);
+  if (distance(rotate, item) < 24 / scale) {
+    rotate = fit(0, size.height / 2 + 28 / scale);
+  }
+  let resize = fit(size.width / 2, size.height / 2);
+  // 端や角で中心や回転ハンドルに重なる場合、内側に操作場所を確保します。
+  const court = getCourtSize();
+  const dx = item.x < court.width / 2 ? gap : -gap;
+  const dy = item.y < court.height / 2 ? gap : -gap;
+  if (distance(rotate, item) < 24 / scale) {
+    rotate = clampCanvasPoint({ x: item.x, y: item.y + dy }, 12);
+  }
+  if (distance(resize, item) < 20 / scale || distance(resize, rotate) < gap) {
+    resize = clampCanvasPoint({ x: item.x + dx, y: item.y + dy }, 12);
+    if (distance(resize, rotate) < gap) {
+      resize = clampCanvasPoint({ x: item.x + 2 * dx, y: item.y }, 12);
+    }
+  }
+  return { resize, rotate };
+}
+
+// ハンドルの判定が重なる小さな素材でも中心をつかんで移動できます。
 function findCanvasItemTransformHandle(point) {
   const item = getSelectedCanvasItem();
-  if (!item || !selectedCanvasItem) {
-    return null;
-  }
-  const size = getCanvasItemSize(selectedCanvasItem, item);
-  const hitRadius = 18 / Math.max(0.01, viewport.scale);
-  const resizePoint = itemLocalToCourt(item, size.width / 2, size.height / 2);
-  const rotatePoint = itemLocalToCourt(item, 0, -size.height / 2 - 28 / Math.max(0.01, viewport.scale));
-  if (distance(point, rotatePoint) <= hitRadius) {
-    return "rotate";
-  }
-  if (distance(point, resizePoint) <= hitRadius) {
-    return "resize";
-  }
-  return null;
+  if (!item) return null;
+  const handles = getCanvasItemHandles(item, getCanvasItemSize(selectedCanvasItem, item));
+  const resize = distance(point, handles.resize);
+  const rotate = distance(point, handles.rotate);
+  const nearest = Math.min(resize, rotate);
+  if (nearest > 18 / Math.max(0.01, viewport.scale) || nearest >= distance(point, item)) return null;
+  return rotate < resize ? "rotate" : "resize";
 }
 
 // 取込動画の再生・停止を切り替えます。
@@ -3486,9 +3496,8 @@ function handlePointerDown(event) {
   canvas.setPointerCapture(event.pointerId);
   // 操作ヒントを隠します。
   canvasHint.classList.add("hidden");
-  // 選択・消去・テキストはCanvas全体、それ以外はコート外周内の座標を使います。
-  const pointerPoint = pointerToCourt(event);
-  const rawPoint = ["select", "erase", "text"].includes(state.activeTool) ? pointerPoint : clampPoint(pointerPoint);
+  // マーカー、線、文字、画像・動画を同じ座標で扱います。
+  const rawPoint = pointerToCourt(event);
   // 選択ツールの場合を処理します。
   if (state.activeTool === "select") {
     // 選択中素材の変形ハンドルを優先して確認します。
@@ -3511,16 +3520,13 @@ function handlePointerDown(event) {
         syncTextOutlineButtons();
       }
       const itemSize = canvasItem ? getCanvasItemSize(target, canvasItem) : null;
-      const handlePoint = transform && canvasItem ? (transform === "resize"
-        ? itemLocalToCourt(canvasItem, itemSize.width / 2, itemSize.height / 2)
-        : itemLocalToCourt(canvasItem, 0, -itemSize.height / 2 - 28 / Math.max(0.01, viewport.scale))) : null;
       // ドラッグ前の状態を保存します。
       dragSession = {
         // 操作中Pointer IDを保存します。
         pointerId: event.pointerId,
         // 短い文字にハンドルの判定が重なっても、文字上のタップは編集できます。
         textTapStart: event.pointerType === "touch" && target.type === "text" && findTextAt(rawPoint)?.id === target.id
-          && (!handlePoint || distance(rawPoint, canvasItem) < distance(rawPoint, handlePoint))
+          && !transform
           ? { x: event.clientX, y: event.clientY } : null,
         // ドラッグ対象を保存します。
         target,
@@ -3578,17 +3584,8 @@ function handlePointerDown(event) {
       if (state.activeStepId !== stepId) return;
       // 新しいテキストデータを仮作成します。
       const textItem = { id: makeId("text"), text: enteredText.trim(), x: rawPoint.x, y: rawPoint.y, color: state.activeLineColor, font: normalizeTextFont(state.activeTextFont), outline: state.activeTextOutline !== false, fontSize: TEXT_FONT_SIZE, scale: 1, rotation: 0 };
-      // テキスト全体がコート内へ収まる位置を計算します。
-      const position = clampTextPosition(textItem, rawPoint);
-      // 履歴付きでテキストを追加します。
-      commitMutation(() => {
-        // 配置位置Xを設定します。
-        textItem.x = position.x;
-        // 配置位置Yを設定します。
-        textItem.y = position.y;
-        // 現在STEPへ追加します。
-        getActiveStep().texts.push(textItem);
-      });
+      // 入力中に画面サイズが変わっても、最初に押した位置を保ちます。
+      commitMutation(() => getActiveStep().texts.push(textItem));
       // 追加したテキストを選択してすぐ変形できるようにします。
       selectedCanvasItem = { type: "text", id: textItem.id };
       setTool("select");
@@ -3681,12 +3678,6 @@ function editCourtText(textItem) {
     commitMutation(() => {
       // 新しい文字列を保存します。
       textItem.text = editedText.trim();
-      // 文字幅変更後もコート内へ収めます。
-      const next = clampTextPosition(textItem, textItem);
-      // X位置を補正します。
-      textItem.x = next.x;
-      // Y位置を補正します。
-      textItem.y = next.y;
     });
     // 編集結果を通知します。
     showToast("テキストを変更しました");
@@ -3758,8 +3749,7 @@ function handlePointerMove(event) {
       const player = step.players.find((item) => item.id === dragSession.target.id);
       // 選手が見つかった場合は位置を更新します。
       if (player) {
-        // 選手をコート内へ収めます。
-        const next = clampPoint(point, getPlayerRadius() + 4);
+        const next = clampCanvasPoint(point);
         const dx = next.x - player.x;
         const dy = next.y - player.y;
         getStepBalls(step).forEach((ball) => {
@@ -3775,43 +3765,24 @@ function handlePointerMove(event) {
         player.y = next.y;
       }
     }
-    // 対象がテキストの場合を処理します。
-    if (dragSession.target.type === "text") {
-      // 対象テキストを探します。
-      const textItem = step.texts.find((item) => item.id === dragSession.target.id);
-      // テキストが見つかった場合は位置を更新します。
-      if (textItem) {
-        if (dragSession.transform === "resize") {
-          const ratio = Math.max(0.25, Math.min(5, distance(point, textItem) / dragSession.initial.pointerDistance));
-          textItem.scale = Math.max(0.25, Math.min(5, dragSession.initial.scale * ratio));
-        } else if (dragSession.transform === "rotate") {
-          const currentAngle = Math.atan2(point.y - textItem.y, point.x - textItem.x);
-          textItem.rotation = dragSession.initial.rotation + currentAngle - dragSession.initial.pointerAngle;
+    // テキストと画像・動画は、つかんだ位置からの差分を保って移動します。
+    const item = getSelectedCanvasItem(dragSession.target);
+    if (item) {
+      const { transform, initial, offset, target } = dragSession;
+      if (transform === "resize") {
+        const minFactor = target.type === "text" ? 0.25 : 0.2;
+        const factor = Math.max(minFactor, Math.min(5, distance(point, item) / initial.pointerDistance));
+        if (target.type === "text") {
+          item.scale = Math.max(0.25, Math.min(5, initial.scale * factor));
         } else {
-          const desired = { x: point.x - dragSession.offset.x, y: point.y - dragSession.offset.y };
-          const next = clampTextPosition(textItem, desired);
-          textItem.x = next.x;
-          textItem.y = next.y;
+          item.width = Math.max(40, initial.width * factor);
+          item.height = Math.max(40, initial.height * factor);
         }
-      }
-    }
-    // 対象が画像・動画の場合を処理します。
-    if (dragSession.target.type === "media") {
-      const mediaItem = step.media.find((item) => item.id === dragSession.target.id);
-      if (mediaItem) {
-        if (dragSession.transform === "resize") {
-          const ratio = Math.max(0.2, Math.min(5, distance(point, mediaItem) / dragSession.initial.pointerDistance));
-          mediaItem.width = Math.max(40, dragSession.initial.width * ratio);
-          mediaItem.height = Math.max(40, dragSession.initial.height * ratio);
-        } else if (dragSession.transform === "rotate") {
-          const currentAngle = Math.atan2(point.y - mediaItem.y, point.x - mediaItem.x);
-          mediaItem.rotation = dragSession.initial.rotation + currentAngle - dragSession.initial.pointerAngle;
-        } else {
-          const desired = { x: point.x - dragSession.offset.x, y: point.y - dragSession.offset.y };
-          const next = clampCanvasItemCenter(desired, mediaItem.width, mediaItem.height);
-          mediaItem.x = next.x;
-          mediaItem.y = next.y;
-        }
+      } else if (transform === "rotate") {
+        const angle = Math.atan2(point.y - item.y, point.x - item.x);
+        item.rotation = initial.rotation + angle - initial.pointerAngle;
+      } else {
+        Object.assign(item, clampCanvasPoint({ x: point.x - offset.x, y: point.y - offset.y }));
       }
     }
     // 対象がコーンの場合を処理します。
@@ -3820,8 +3791,7 @@ function handlePointerMove(event) {
       const cone = step.cones.find((item) => item.id === dragSession.target.id);
       // コーンが見つかった場合は位置を更新します。
       if (cone) {
-        // コーンをコート内へ収めます。
-        const next = clampPoint(point, Math.max(CONE_WIDTH, CONE_HEIGHT) / 2 + 4);
+        const next = clampCanvasPoint(point);
         // X位置を更新します。
         cone.x = next.x;
         // Y位置を更新します。
@@ -3830,8 +3800,7 @@ function handlePointerMove(event) {
     }
     // 対象がボールの場合を処理します。
     if (dragSession.target.type === "ball") {
-      // ボールをコート内へ収めます。
-      const next = clampPoint(point, getBallRadius() + 4);
+      const next = clampCanvasPoint(point);
       const ball = getStepBalls(step).find((item) => item.id === dragSession.target.id);
       if (ball) {
         // 対象IDのボール位置だけを更新します。
@@ -3848,8 +3817,7 @@ function handlePointerMove(event) {
   }
   // 描画中の場合を処理します。
   if (drawSession && drawSession.pointerId === event.pointerId) {
-    // 終点をコート内へ収めます。
-    const next = clampPoint(point);
+    const next = clampCanvasPoint(point);
     // 曲線対応ツールかどうかを判定します。
     const capturesPath = FREEHAND_LINE_TYPES.has(drawSession.type);
     // 曲線対応ツールでは軌跡点を追加します。
@@ -3891,8 +3859,7 @@ function handlePointerUp(event) {
   }
   // 描画中の場合を処理します。
   if (drawSession && drawSession.pointerId === event.pointerId) {
-    // Pointer終了位置をコート内へ収めます。
-    const finalPoint = clampPoint(pointerToCourt(event));
+    const finalPoint = clampCanvasPoint(pointerToCourt(event));
     // フリーハンド系ツールの場合を処理します。
     if (FREEHAND_LINE_TYPES.has(drawSession.type)) {
       // 最後の現在点を軌跡点列へ補います。
