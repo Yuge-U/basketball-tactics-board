@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v58";
+const APP_VERSION = "v59";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -4122,6 +4122,10 @@ function syncFocusVisibility() {
   const hint = state.focusShowSteps ? "STEP一覧を隠す" : "STEP一覧を表示";
   focusStepsVisibilityButton.setAttribute("aria-label", hint);
   focusStepsVisibilityButton.title = hint;
+  // STEP数が多い場合も、操作対象の番号が見えるようにします。
+  if (isFocusMode && state.focusShowSteps) {
+    focusStepList.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 }
 
 // 最大表示中のSTEP一覧を描画します。
@@ -4986,43 +4990,48 @@ function moveActiveStep(offset) {
 const duplicateStepDialog = document.getElementById("duplicateStepDialog");
 let duplicateStepSourceId = null;
 
-// 動作があるSTEPだけ、複製する配置を選びます。
+// 線やコーチングポイントがなければ、どの複製方法でも結果は同じです。
 function requestStepDuplication() {
   if (duplicateStepDialog.open) return;
   if (playbackTimer) stopPlayback(false);
   const currentStep = getActiveStep();
-  if (!calculateStepEndState(currentStep).hasAnimation) {
+  if (!currentStep.lines.length && !currentStep.note) {
     addStep();
     return;
   }
+  const hasAnimation = getOrderedActionGroups(currentStep).length > 0;
+  document.getElementById("duplicateStepBeforeButton").hidden = !hasAnimation;
+  document.getElementById("duplicateStepAfterButton").textContent = hasAnimation ? "移動後の配置で複製" : "配置のみ複製";
   duplicateStepSourceId = currentStep.id;
   duplicateStepDialog.showModal();
 }
 
-function completeStepDuplication(position) {
+function completeStepDuplication(mode) {
   const sourceId = duplicateStepSourceId;
   duplicateStepSourceId = null;
   duplicateStepDialog.close();
-  if (sourceId && getActiveStep().id === sourceId) addStep(position);
+  if (sourceId && getActiveStep().id === sourceId) addStep(mode);
 }
 
 document.getElementById("duplicateStepBeforeButton").addEventListener("click", () => completeStepDuplication("before"));
 document.getElementById("duplicateStepAfterButton").addEventListener("click", () => completeStepDuplication("after"));
+document.getElementById("duplicateStepAllButton").addEventListener("click", () => completeStepDuplication("all"));
 document.getElementById("cancelDuplicateStepButton").addEventListener("click", () => duplicateStepDialog.close());
 duplicateStepDialog.addEventListener("close", () => {
   if (!duplicateStepDialog.open) duplicateStepSourceId = null;
 });
 
-// 選んだ移動前・移動後の配置で次STEPを追加します。既定は従来どおり移動後です。
-function addStep(position = "after") {
+// 配置のみ（移動前・移動後）またはSTEP全体を直後に複製します。
+function addStep(mode = "after") {
   // 現在STEPを取得します。
   const currentStep = getActiveStep();
   // 描画順に全動作を適用した最終配置を計算します。
-  const endState = position === "before" ? null : calculateStepEndState(currentStep);
+  const endState = mode === "after" ? calculateStepEndState(currentStep) : null;
   // 前回再生の表示状態を解除します。
   playbackVisual = null;
   // コマ送り位置も解除します。
   framePlayback = null;
+  selectedCanvasItem = null;
   // 履歴付きでSTEPを追加します。
   commitMutation(() => {
     // 現在のSTEPを深く複製します。
@@ -5052,10 +5061,10 @@ function addStep(position = "after") {
       }
     });
     duplicated.ball = getPrimaryBall(duplicated);
-    // 次の動作を描けるように前STEPの線は引き継ぎません。
-    duplicated.lines = [];
-    // 次STEPのコーチングポイントは空にします。
-    duplicated.note = "";
+    if (mode !== "all") {
+      duplicated.lines = [];
+      duplicated.note = "";
+    }
     // 現在STEPの直後の位置を取得します。
     const activeIndex = state.steps.findIndex((step) => step.id === state.activeStepId);
     // 複製STEPを現在STEPの次へ挿入します。
@@ -5063,10 +5072,10 @@ function addStep(position = "after") {
     // 新しいSTEPを選択します。
     state.activeStepId = duplicated.id;
   });
-  // 新しいSTEPでは素材選択を解除します。
-  selectedCanvasItem = null;
   // 結果を通知します。
-  showToast(position === "before" ? "移動前の配置で次STEPを追加しました" : endState.hasAnimation ? "選手・ボールの動作後配置で次STEPを追加しました" : "現在の配置で次STEPを追加しました");
+  if (mode === "all") showToast("STEPをすべて複製しました");
+  else if (mode === "before") showToast("移動前の配置で次STEPを追加しました");
+  else showToast(endState.hasAnimation ? "選手・ボールの動作後配置で次STEPを追加しました" : "現在の配置で次STEPを追加しました");
 }
 
 // 現在STEPを削除します。
@@ -5076,6 +5085,8 @@ function deleteStep() {
     showToast("STEPは最低1つ必要です");
     return;
   }
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  selectedCanvasItem = null;
   // 履歴付きでSTEPを削除します。
   commitMutation(() => {
     // 削除対象の位置を取得します。
@@ -5085,8 +5096,6 @@ function deleteStep() {
     // 隣接するSTEPを選択します。
     state.activeStepId = state.steps[Math.max(0, activeIndex - 1)].id;
   });
-  // 削除後は素材選択を解除します。
-  selectedCanvasItem = null;
   // 結果を通知します。
   showToast("STEPを削除しました");
 }
@@ -7353,6 +7362,7 @@ function syncInterface(save = true) {
   }
   // STEP削除ボタンを制御します。
   document.getElementById("deleteStepButton").disabled = state.steps.length <= 1;
+  document.getElementById("focusDeleteStepButton").disabled = state.steps.length <= 1;
   // 履歴ボタンを更新します。
   updateHistoryButtons();
   // Canvasを再描画します。
@@ -7693,6 +7703,7 @@ document.getElementById("moveStepBackwardButton")?.addEventListener("click", () 
 document.getElementById("moveStepForwardButton")?.addEventListener("click", () => moveActiveStep(1));
 // STEP削除ボタンを登録します。
 document.getElementById("deleteStepButton").addEventListener("click", deleteStep);
+document.getElementById("focusDeleteStepButton").addEventListener("click", deleteStep);
 // 一つ前の動作ボタンを登録します。
 previousFrameButton.addEventListener("click", stepPlaybackBackward);
 // 次の動作ボタンを登録します。
