@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ja">
-<head><meta name="zero-one-build" content="13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7" data-app="CANVAS" data-worker="service-worker.js" data-version-mount="#settingsDialog">
+<head><meta name="zero-one-build" content="eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c" data-app="CANVAS" data-worker="service-worker.js" data-version-mount="#settingsDialog">
 
-<script src="./brand-entry.js?v=20261007k&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
+<script src="./brand-entry.js?v=20261007k&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
   <!-- 文字コードをUTF-8に固定します。 -->
   <meta charset="UTF-8" />
   <!-- スマートフォンとタブレットで画面幅を正しく扱います。 -->
@@ -23,17 +23,23 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./safari-canvas-192-20261007j.png" /><link rel="alternate icon" type="image/png" sizes="512x512" href="./1_App/img/zeroone_icon_512.png?v=20261007d" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-zero-one-180-20261007m.png">
   <!-- 画面デザイン用のCSSを読み込みます。 -->
-  <link rel="stylesheet" href="./1_App/css/styles.css?v=59&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7" />
+  <link rel="stylesheet" href="./1_App/css/styles.css?v=61&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c" />
   <!-- ブラウザーのタブに表示する名前です。 -->
   <title>ZEROONE CANVAS｜動くバスケ作戦キャンバス</title>
-<link rel="stylesheet" href="./zero-one-connection.css?v=20261008-hub&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7">
-<link rel="stylesheet" href="./zero-one-update.css?build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7">
+<link rel="stylesheet" href="./zero-one-connection.css?v=20261008-hub&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c">
+<link rel="stylesheet" href="./zero-one-update.css?build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c">
 </head>
 <body><a class="mobile-brand-logo" href="#" aria-label="ZERO ONE CANVAS"><img src="./1_App/img/zeroone_icon_512.png?v=20261007d" alt="ZERO ONE"></a><div class="zeroone-splash" aria-hidden="true"><img src="./1_App/img/zeroone_icon_512.png?v=20261007d" alt=""><strong>ZERO ONE</strong><span>CANVAS</span></div>
   <!-- アプリ全体を包む領域です。 -->
   <main class="app-shell">
     <!-- 上部ヘッダーです。 -->
     <header class="topbar">
+      <div id="layoutEditor">
+        <strong>初期配置を作成中</strong>
+        <button id="defaultLayoutButton" class="button" type="button">標準に戻す</button>
+        <button id="cancelLayoutButton" class="button" type="button">キャンセル</button>
+        <button id="nameLayoutButton" class="button primary" type="button">名前を付けて保存</button>
+      </div>
       <!-- アプリ名と作戦名をまとめます。 -->
       <div class="brand-area">
         <!-- アプリの簡易ロゴです。 -->
@@ -527,6 +533,33 @@
     <input id="videoImportInput" type="file" accept="video/*" hidden />
   </main>
 
+  <dialog id="layoutDialog" class="library-dialog layout-dialog" aria-labelledby="layoutTitle">
+    <div class="dialog-header"><h2 id="layoutTitle">初期配置を選ぶ</h2></div>
+    <form id="layoutForm" class="layout-content">
+      <p>選んだ配置で、現在の作戦を1つのSTEPに初期化します。保存済みの作戦は変わりません。</p>
+      <div id="layoutList" role="radiogroup" aria-label="登録済みの初期配置"></div>
+      <p id="layoutStatus" role="status"></p>
+      <button id="addLayoutButton" class="button" type="button">＋ 追加する</button>
+      <div class="layout-buttons">
+        <button id="closeLayoutButton" class="button" type="button">キャンセル</button>
+        <button id="applyLayoutButton" class="button primary" type="submit">初期化する</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="layoutNameDialog" class="library-dialog layout-dialog" aria-labelledby="layoutNameTitle">
+    <div class="dialog-header"><h2 id="layoutNameTitle">初期配置を保存</h2></div>
+    <form id="layoutNameForm" class="layout-content">
+      <label for="layoutName">初期配置の名前</label>
+      <input id="layoutName" type="text" maxlength="50" required autofocus placeholder="例　2対3ゾーン" />
+      <p>このSTEPの配置や書き込みをOneDriveに保存します。保存後は元の作戦に戻り、新しい配置を選べます。</p>
+      <p id="layoutNameStatus" role="status"></p>
+      <div class="layout-buttons">
+        <button id="backToLayoutButton" class="button" type="button">編集に戻る</button>
+        <button id="saveLayoutButton" class="button primary" type="submit">保存する</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="duplicateStepDialog" class="library-dialog step-duplicate-dialog" aria-labelledby="duplicateStepTitle" aria-describedby="duplicateStepDescription">
     <div class="dialog-header"><h2 id="duplicateStepTitle">STEPの複製</h2></div>
     <p id="duplicateStepDescription">「すべて複製」は移動前の配置、線、動作順、コーチングポイントを引き継ぎます。</p>
@@ -832,12 +865,12 @@
     });
   </script>
   <!-- 通常スクリプトとして読み込み、file://で直接開いた場合も動作させます。 -->
-  <script src="./zero-one-connection.js?v=20261008-hub&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-  <script defer src="./1_App/js/vendor/msal-browser.min.js?v=22&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-  <script defer src="./1_App/js/onedrive-config.js?v=22&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-  <script defer src="./1_App/js/onedrive-storage.js?v=45&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-  <script defer src="./1_App/js/folder-access.js?v=22&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-  <script defer src="./1_App/js/app.js?v=60&build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
-<script defer src="./zero-one-update.js?build=13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7"></script>
+  <script src="./zero-one-connection.js?v=20261008-hub&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+  <script defer src="./1_App/js/vendor/msal-browser.min.js?v=22&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+  <script defer src="./1_App/js/onedrive-config.js?v=22&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+  <script defer src="./1_App/js/onedrive-storage.js?v=61&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+  <script defer src="./1_App/js/folder-access.js?v=22&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+  <script defer src="./1_App/js/app.js?v=61&build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
+<script defer src="./zero-one-update.js?build=eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c"></script>
 </body>
 </html>

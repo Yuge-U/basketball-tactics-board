@@ -1,5 +1,5 @@
 /* One registration, static same-origin application assets only. No auth/API caching. */
-const BUILD_ID='13f74cd60bc313276e85fca1929dca02f406c2cf66cdd9858431fb008b7de6b7';
+const BUILD_ID='eadc0a17336703e7ca7ca0a452251cc01d4b53f8e9ed741f2fac7efb3b5ed66c';
 const APP='CANVAS';
 const CACHE_PREFIX='zeroone-canvas-release-';
 const APP_VERSION='58';

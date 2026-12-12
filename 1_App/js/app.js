@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v60";
+const APP_VERSION = "v61";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -891,6 +891,7 @@ const TOOL_LABELS = {
 };
 
 // アプリ全体の状態を定義します。
+let layoutDraft = null;
 let state = createInitialState();
 // 元に戻す履歴を保持します。
 let undoStack = [];
@@ -5745,35 +5746,194 @@ function clearLines() {
   showToast("現在STEPの線を消しました");
 }
 
-// 作戦全体を初期状態へ戻します。
-function resetBoard() {
-  // 確認ダイアログでキャンセルされた場合は終了します。
-  if (!window.confirm("現在の作戦を初期化します。よろしいですか？")) {
+// 初期化で選べる配置は、作戦名やフォルダ情報を含まない1つのSTEPです。
+const layoutDialog = document.getElementById("layoutDialog");
+const layoutList = document.getElementById("layoutList");
+const layoutNameDialog = document.getElementById("layoutNameDialog");
+const layoutName = document.getElementById("layoutName");
+const layoutStatus = document.getElementById("layoutStatus");
+const layoutNameStatus = document.getElementById("layoutNameStatus");
+const addLayoutButton = document.getElementById("addLayoutButton");
+const applyLayoutButton = document.getElementById("applyLayoutButton");
+const standardLayoutName = "標準配置";
+let layoutRequest = 0;
+let layoutSaving = false;
+
+function layoutSnapshot(source) {
+  const step = source.steps.find(item => item.id === source.activeStepId);
+  if (!step || !Array.isArray(step.players) || !Array.isArray(step.balls) || !step.balls.length) {
+    throw new Error("初期配置のデータを確認してください。");
+  }
+  return {
+    schemaVersion: source.schemaVersion, courtMode: source.courtMode, courtRotation: source.courtRotation,
+    playerSize: source.playerSize, ballSize: source.ballSize, showMovementLines: source.showMovementLines,
+    movementSpeed: source.movementSpeed, playbackSpeed: source.playbackSpeed,
+    activeLineColor: source.activeLineColor, activeTextFont: source.activeTextFont, activeTextOutline: source.activeTextOutline,
+    steps: [{ ...step, label: "STEP 1" }], activeStepId: step.id
+  };
+}
+
+function applyLayout(source) {
+  const fresh = { ...createInitialState(), schemaVersion: SCHEMA_VERSION };
+  if (source) Object.assign(fresh, layoutSnapshot(source));
+  applySnapshot(fresh);
+  setTool("select");
+  resizeCanvas();
+}
+
+function layoutMessage(element, message, error = false) {
+  element.textContent = message;
+  element.classList.toggle("error", error);
+}
+
+function appendLayoutChoice(id, title, selected) {
+  const label = document.createElement("label");
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "layout";
+  radio.value = id;
+  radio.checked = selected;
+  label.append(radio, document.createTextNode(title));
+  layoutList.appendChild(label);
+}
+
+// 一覧を開くたびに同じOneDriveアカウントの最新の登録名を取得します。
+async function resetBoard(saved = null) {
+  if (layoutDraft || layoutDialog.open) return;
+  if (playSaveInProgress || activeVideoRecorder) return showToast("保存・録画が終わってから初期化してください");
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  const request = ++layoutRequest;
+  layoutList.replaceChildren();
+  appendLayoutChoice("", `${standardLayoutName}（ハーフ・攻撃5人）`, !saved);
+  if (saved) appendLayoutChoice(saved.id, saved.name, true);
+  applyLayoutButton.disabled = false;
+  const storage = window.OneDriveStorage;
+  addLayoutButton.disabled = !storage?.isConnected();
+  layoutDialog.showModal();
+  if (addLayoutButton.disabled) {
+    layoutMessage(layoutStatus, "配置の追加・読み込みには、雲アイコンからOneDriveに接続してください。");
     return;
   }
-  // 変更前状態を履歴へ保存します。
-  pushUndo();
-  // 初期状態を作ります。
-  const fresh = createInitialState();
-  // 選択中ツールは維持します。
-  fresh.activeTool = state.activeTool;
-  // 現在の動画再生と一時URLを破棄します。
-  clearMediaElementCache();
-  // 状態を置き換えます。
-  state = fresh;
-  // 素材選択状態を解除します。
-  selectedCanvasItem = null;
-  // 作戦名入力欄を同期します。
-  playNameInput.value = state.playName;
-  // 現在利用できる先頭保存フォルダへ選択欄を同期します。
-  renderSaveFolderOptions(state.libraryMeta.folder);
-  // 画面を同期します。
-  syncInterface();
-  // 全面から半面へ戻った場合もCanvasの比率と変換情報を即時再計算します。
-  resizeCanvas();
-  // 結果を通知します。
-  showToast("初期状態へ戻しました");
+  layoutMessage(layoutStatus, saved ? `「${saved.name}」をOneDriveに保存しました。` : "OneDriveから読み込み中…");
+  try {
+    const layouts = await storage.listInitialLayouts();
+    if (request !== layoutRequest || !layoutDialog.open) return;
+    for (const item of layouts) {
+      if (item.id !== saved?.id) appendLayoutChoice(item.id, item.name, false);
+    }
+    if (!saved) layoutMessage(layoutStatus, "「追加する」で現在のSTEPをもとに初期配置を作れます。");
+  } catch {
+    if (request === layoutRequest) layoutMessage(layoutStatus, saved ? "保存しました。他の配置は再度開くと読み込めます。" : "OneDriveの一覧を取得できませんでした。閉じて再度お試しください。", true);
+  }
 }
+
+document.getElementById("closeLayoutButton").addEventListener("click", () => layoutDialog.close());
+document.getElementById("layoutForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (applyLayoutButton.disabled) return;
+  const request = ++layoutRequest;
+  const choice = layoutList.querySelector(":checked");
+  const name = choice.parentElement.textContent;
+  applyLayoutButton.disabled = addLayoutButton.disabled = true;
+  layoutMessage(layoutStatus, "初期配置を読み込み中…");
+  try {
+    const source = choice.value ? await window.OneDriveStorage.loadInitialLayout(choice.value) : null;
+    if (request !== layoutRequest || !layoutDialog.open) return;
+    const before = createSnapshot();
+    try {
+      applyLayout(source);
+    } catch (error) {
+      applySnapshot(before);
+      resizeCanvas();
+      throw error;
+    }
+    pushUndo(before);
+    layoutDialog.close();
+    showToast(`「${name}」で初期化しました`);
+  } catch {
+    if (request !== layoutRequest) return;
+    layoutMessage(layoutStatus, "初期配置を読み込めませんでした。元の作戦はそのままです。", true);
+    applyLayoutButton.disabled = false;
+    addLayoutButton.disabled = !window.OneDriveStorage?.isConnected();
+  }
+});
+
+// 登録中の自動保存・取り消し履歴を元の作戦と分けます。
+addLayoutButton.addEventListener("click", () => {
+  if (layoutDraft || !window.OneDriveStorage?.isConnected()) return;
+  layoutDialog.close();
+  const original = createSnapshot();
+  layoutDraft = { original, undoStack, redoStack, tool: state.activeTool, account: window.OneDriveStorage.status().username };
+  undoStack = [];
+  redoStack = [];
+  layoutName.value = "";
+  document.body.classList.add("editing-layout");
+  applyLayout(original);
+  canvasHint.classList.add("hidden");
+});
+
+function finishLayoutEdit() {
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  if (isCoachingMode) setCoachingMode(false);
+  if (isFocusMode) setFocusMode(false);
+  document.body.classList.remove("editing-layout");
+  undoStack = layoutDraft.undoStack;
+  redoStack = layoutDraft.redoStack;
+  applySnapshot(layoutDraft.original);
+  setTool(layoutDraft.tool);
+  layoutDraft = null;
+  resizeCanvas();
+}
+
+document.getElementById("defaultLayoutButton").addEventListener("click", () => {
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  pushUndo();
+  applyLayout();
+});
+document.getElementById("cancelLayoutButton").addEventListener("click", finishLayoutEdit);
+function promptLayoutName() {
+  if (!layoutDraft || layoutNameDialog.open) return;
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  layoutMessage(layoutNameStatus, "");
+  layoutNameDialog.showModal();
+}
+document.getElementById("nameLayoutButton").addEventListener("click", promptLayoutName);
+document.getElementById("backToLayoutButton").addEventListener("click", () => layoutNameDialog.close());
+layoutNameDialog.addEventListener("cancel", event => { if (layoutSaving) event.preventDefault(); });
+document.getElementById("layoutNameForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (layoutSaving || !layoutDraft) return;
+  const name = layoutName.value.trim();
+  if (!name || name === standardLayoutName || /["*:<>?\/\\|]|\.$/.test(name)) {
+    layoutMessage(layoutNameStatus, "標準配置以外の名前を入力してください。OneDriveで使えない記号は除いてください。", true);
+    layoutName.focus();
+    return;
+  }
+  const storage = window.OneDriveStorage;
+  const controls = [layoutName, document.getElementById("backToLayoutButton"), document.getElementById("saveLayoutButton")];
+  layoutSaving = true;
+  controls.forEach(control => { control.disabled = true; });
+  layoutMessage(layoutNameStatus, "OneDriveに保存中…");
+  try {
+    if (!storage.isConnected() || storage.status().username !== layoutDraft.account) {
+      throw new Error("OneDriveの接続またはアカウントを確認してください。");
+    }
+    const entries = await storage.listInitialLayouts();
+    if (entries.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error("同じ名前が登録されています。別の名前を入力してください。");
+    }
+    await syncVideosToOneDrive(storage.layoutFolder, name);
+    const saved = await storage.saveInitialLayout(name, layoutSnapshot(createSnapshot()));
+    layoutNameDialog.close();
+    finishLayoutEdit();
+    resetBoard(saved);
+  } catch (error) {
+    layoutMessage(layoutNameStatus, error.message || "保存に失敗しました。編集内容はそのままです。", true);
+  } finally {
+    layoutSaving = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+});
 
 // 現在作戦をPNGへ出力します。
 function exportPng() {
@@ -6529,6 +6689,7 @@ async function requestFolderApi(path, options = {}) {
 // 保存が終わるまで表示を残し、連打による重複書込みを防ぎます。
 let playSaveInProgress = false;
 async function savePlayToLibraryForUpdateGuard() {
+  if (layoutDraft) return promptLayoutName();
   if (playSaveInProgress) return;
   playSaveInProgress = true;
   const button = document.getElementById("savePlayButton");
@@ -7184,6 +7345,7 @@ async function deleteLibraryItemForUpdateGuard(item) {
 
 // 作業中状態を自動保存します。
 function autosave() {
+  if (layoutDraft) return;
   try {
     // 現在スナップショットを保存します。
     localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(createSnapshot()));
@@ -7662,7 +7824,7 @@ focusUndoButton.addEventListener("click", undo);
 // 最大表示中のやり直しボタンを登録します。
 focusRedoButton.addEventListener("click", redo);
 // 初期化ボタンを登録します。
-document.getElementById("resetButton").addEventListener("click", resetBoard);
+document.getElementById("resetButton").addEventListener("click", () => resetBoard());
 // STEP追加ボタンを登録します。
 document.getElementById("addStepButton").addEventListener("click", requestStepDuplication);
 // 現在STEPの前後移動を登録します。
@@ -7944,4 +8106,4 @@ async function deleteLibraryItem(...args){zeroOneUpdateBusy++;try{return await d
 async function applySaveFolders(...args){zeroOneUpdateBusy++;try{return await applySaveFoldersForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
 async function persistLibraryCache(...args){zeroOneUpdateBusy++;try{return await persistLibraryCacheForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
 async function exportPlaybackVideo(...args){zeroOneUpdateBusy++;try{return await exportPlaybackVideoForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
-window.ZeroOneUpdateGuard=()=>{let dirty=true;try{dirty=autosaveWarningShown||localStorage.getItem(AUTOSAVE_KEY)!==JSON.stringify(createSnapshot())||playNameInput.value!==state.playName||JSON.stringify(String(playTagsInput?.value||'').split(',').map(tag=>tag.trim()).filter(Boolean))!==JSON.stringify(state.libraryMeta?.tags||[])||Boolean(playFavoriteInput?.checked)!==Boolean(state.libraryMeta?.favorite);}catch{}return {ready:true,busy:Boolean(zeroOneUpdateBusy||connectionSync.state==='busy'||folderSettingsSyncPromise||playSaveInProgress||['checking','connecting'].includes(window.OneDriveStorage?.status?.().state)||bulkTransferInProgress||dragSession||drawSession||playbackVisual||playbackTimer||playbackFrame),dirty:dirty||Boolean(document.querySelector('dialog[open] input:not([readonly]),dialog[open] textarea')),message:'編集中の内容を保存し、入力画面を閉じてから更新してください。'};};
+window.ZeroOneUpdateGuard=()=>{let dirty=true;try{dirty=Boolean(layoutDraft)||autosaveWarningShown||localStorage.getItem(AUTOSAVE_KEY)!==JSON.stringify(createSnapshot())||playNameInput.value!==state.playName||JSON.stringify(String(playTagsInput?.value||'').split(',').map(tag=>tag.trim()).filter(Boolean))!==JSON.stringify(state.libraryMeta?.tags||[])||Boolean(playFavoriteInput?.checked)!==Boolean(state.libraryMeta?.favorite);}catch{}return {ready:true,busy:Boolean(zeroOneUpdateBusy||connectionSync.state==='busy'||folderSettingsSyncPromise||playSaveInProgress||['checking','connecting'].includes(window.OneDriveStorage?.status?.().state)||bulkTransferInProgress||dragSession||drawSession||playbackVisual||playbackTimer||playbackFrame),dirty:dirty||Boolean(document.querySelector('dialog[open] input:not([readonly]),dialog[open] textarea')),message:'編集中の内容を保存し、入力画面を閉じてから更新してください。'};};

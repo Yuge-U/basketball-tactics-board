@@ -3160,3 +3160,57 @@ body.board-focus .shortcut-guide {
   border-radius: 4px;
 }
 .shortcut-guide-note { margin-bottom: 0; color: #b7c8d9; line-height: 1.6; }
+
+/* 初期配置の登録中は作戦の保存・読込とSTEPの追加を分けます。 */
+body:not(.editing-layout) #layoutEditor, body.editing-layout .topbar > :not(#layoutEditor),
+body.editing-layout :is(#resetButton, .step-panel, #focusStepsVisibilityButton, #focusStepDock) {
+  display: none !important;
+}
+body.editing-layout #layoutEditor {
+  grid-column: 1 / -1;
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+#layoutEditor strong { margin-right: auto; font-size: 15px; }
+#layoutEditor .button { font-size: 14px; padding: 7px 10px; }
+@media (max-width: 650px) {
+  #layoutEditor strong { width: 100%; text-align: center; }
+  #layoutEditor .button { font-size: 13px; padding: 6px; }
+}
+.library-dialog.layout-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(440px, 94vw);
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+.layout-dialog h2 { font-size: 20px; }
+.layout-content, #layoutList { display: grid; gap: 10px; }
+.layout-content { padding: 16px 20px 20px; }
+.layout-content p { font-size: 14px; line-height: 1.6; margin: 0; color: var(--muted); }
+.layout-content p:empty { display: none; }
+.layout-content .error { color: var(--danger); }
+#layoutList { max-height: 36dvh; overflow: auto; gap: 6px; }
+#layoutList label, #layoutName {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  min-height: 44px;
+  font-size: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#layoutName { width: 100%; min-width: 0; }
+#layoutList label { cursor: pointer; }
+#layoutList input { flex: none; accent-color: var(--primary); }
+#layoutList label:has(:checked) { border-color: var(--primary); background: #eff6ff; color: #1e40af; }
+#addLayoutButton { border-style: dashed; color: var(--primary); }
+.layout-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.layout-buttons .button { padding: 8px 4px; }
