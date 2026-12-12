@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v59";
+const APP_VERSION = "v61";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -891,6 +891,7 @@ const TOOL_LABELS = {
 };
 
 // アプリ全体の状態を定義します。
+let layoutDraft = null;
 let state = createInitialState();
 // 元に戻す履歴を保持します。
 let undoStack = [];
@@ -2529,14 +2530,6 @@ function getTextBounds(textItem) {
   return { left: textItem.x - width / 2, right: textItem.x + width / 2, top: textItem.y - height / 2, bottom: textItem.y + height / 2, width, height };
 }
 
-// テキスト位置をコート内へ収めます。
-function clampTextPosition(textItem, point) {
-  // テキストの大きさを取得します。
-  const bounds = getTextBounds({ ...textItem, x: 0, y: 0 });
-  // 回転後も含めて外周余白内へ収めます。
-  return clampCanvasItemCenter(point, bounds.width, bounds.height);
-}
-
 // コート上へ自由配置したテキストを描きます。
 function drawCourtText(ctx, textItem) {
   // 描画状態を保存します。
@@ -2618,22 +2611,18 @@ function getSelectedCanvasItem(target = selectedCanvasItem) {
   return null;
 }
 
-// 回転後の素材全体が現在見えているCanvas内へ収まる中心位置を返します。
-function clampCanvasItemCenter(point, width, height) {
-  // 最大表示時に生まれるコート外の余白も素材配置スペースとして使います。
-  const safeScale = Math.max(0.01, Number(viewport.scale) || 1);
-  const bounds = {
-    minX: -viewport.offsetX / safeScale - COURT_OUTER_MARGIN,
-    maxX: (viewport.cssWidth - viewport.offsetX) / safeScale - COURT_OUTER_MARGIN,
-    minY: -viewport.offsetY / safeScale - COURT_OUTER_MARGIN,
-    maxY: (viewport.cssHeight - viewport.offsetY) / safeScale - COURT_OUTER_MARGIN
-  };
-  const radius = Math.hypot(width, height) / 2;
-  const maximumRadius = Math.min((bounds.maxX - bounds.minX) / 2, (bounds.maxY - bounds.minY) / 2);
-  const margin = Math.min(radius, maximumRadius);
+// 手動配置は素材の大きさに関係なく、余白を含むCanvasの端まで中心を動かせます。
+// 操作用ハンドルだけは、指でつかめるように表示端から少し内側に置きます。
+function clampCanvasPoint(point, insetPx = 0) {
+  const { scale, offsetX, offsetY, cssWidth, cssHeight } = viewport;
+  if (scale <= 0) return { x: point.x, y: point.y };
+  const minX = (insetPx - offsetX) / scale - COURT_OUTER_MARGIN;
+  const maxX = (cssWidth - insetPx - offsetX) / scale - COURT_OUTER_MARGIN;
+  const minY = (insetPx - offsetY) / scale - COURT_OUTER_MARGIN;
+  const maxY = (cssHeight - insetPx - offsetY) / scale - COURT_OUTER_MARGIN;
   return {
-    x: Math.max(bounds.minX + margin, Math.min(bounds.maxX - margin, point.x)),
-    y: Math.max(bounds.minY + margin, Math.min(bounds.maxY - margin, point.y))
+    x: Math.max(minX, Math.min(maxX, point.x)),
+    y: Math.max(minY, Math.min(maxY, point.y))
   };
 }
 
@@ -2775,21 +2764,23 @@ function drawCanvasItemSelection(ctx) {
   const size = getCanvasItemSize(selectedCanvasItem, item);
   const handleRadius = 9 / Math.max(0.01, viewport.scale);
   ctx.save();
-  ctx.translate(item.x, item.y);
-  ctx.rotate(Number(item.rotation) || 0);
   ctx.strokeStyle = "#2563eb";
   ctx.lineWidth = 2 / Math.max(0.01, viewport.scale);
+  ctx.save();
+  ctx.translate(item.x, item.y);
+  ctx.rotate(Number(item.rotation) || 0);
   ctx.setLineDash([7 / Math.max(0.01, viewport.scale), 5 / Math.max(0.01, viewport.scale)]);
   ctx.strokeRect(-size.width / 2, -size.height / 2, size.width, size.height);
-  ctx.setLineDash([]);
+  ctx.restore();
+  const { resize, rotate } = getCanvasItemHandles(item, size);
+  // 回転ハンドルの短い軸は素材の中心方向に描きます。
+  const angle = Math.atan2(item.y - rotate.y, item.x - rotate.x);
+  const stem = 28 / Math.max(0.01, viewport.scale);
   ctx.beginPath();
-  ctx.moveTo(0, -size.height / 2);
-  ctx.lineTo(0, -size.height / 2 - 28 / Math.max(0.01, viewport.scale));
+  ctx.moveTo(rotate.x + Math.cos(angle) * stem, rotate.y + Math.sin(angle) * stem);
+  ctx.lineTo(rotate.x, rotate.y);
   ctx.stroke();
-  const resize = { x: size.width / 2, y: size.height / 2 };
-  const rotate = { x: 0, y: -size.height / 2 - 28 / Math.max(0.01, viewport.scale) };
   ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "#2563eb";
   [resize, rotate].forEach((handle) => {
     ctx.beginPath();
     ctx.arc(handle.x, handle.y, handleRadius, 0, Math.PI * 2);
@@ -2799,23 +2790,43 @@ function drawCanvasItemSelection(ctx) {
   ctx.restore();
 }
 
-// 選択素材の変形ハンドル上にPointerがあるか確認します。
+// 素材が画面からはみ出しても、ハンドルだけを見える位置に移します。
+// 描画と当たり判定には必ず同じ位置を使います。
+function getCanvasItemHandles(item, size) {
+  const scale = Math.max(0.01, viewport.scale);
+  const gap = 36 / scale;
+  const fit = (x, y) => clampCanvasPoint(itemLocalToCourt(item, x, y), 12);
+  let rotate = fit(0, -size.height / 2 - 28 / scale);
+  if (distance(rotate, item) < 24 / scale) {
+    rotate = fit(0, size.height / 2 + 28 / scale);
+  }
+  let resize = fit(size.width / 2, size.height / 2);
+  // 端や角で中心や回転ハンドルに重なる場合、内側に操作場所を確保します。
+  const court = getCourtSize();
+  const dx = item.x < court.width / 2 ? gap : -gap;
+  const dy = item.y < court.height / 2 ? gap : -gap;
+  if (distance(rotate, item) < 24 / scale) {
+    rotate = clampCanvasPoint({ x: item.x, y: item.y + dy }, 12);
+  }
+  if (distance(resize, item) < 20 / scale || distance(resize, rotate) < gap) {
+    resize = clampCanvasPoint({ x: item.x + dx, y: item.y + dy }, 12);
+    if (distance(resize, rotate) < gap) {
+      resize = clampCanvasPoint({ x: item.x + 2 * dx, y: item.y }, 12);
+    }
+  }
+  return { resize, rotate };
+}
+
+// ハンドルの判定が重なる小さな素材でも中心をつかんで移動できます。
 function findCanvasItemTransformHandle(point) {
   const item = getSelectedCanvasItem();
-  if (!item || !selectedCanvasItem) {
-    return null;
-  }
-  const size = getCanvasItemSize(selectedCanvasItem, item);
-  const hitRadius = 18 / Math.max(0.01, viewport.scale);
-  const resizePoint = itemLocalToCourt(item, size.width / 2, size.height / 2);
-  const rotatePoint = itemLocalToCourt(item, 0, -size.height / 2 - 28 / Math.max(0.01, viewport.scale));
-  if (distance(point, rotatePoint) <= hitRadius) {
-    return "rotate";
-  }
-  if (distance(point, resizePoint) <= hitRadius) {
-    return "resize";
-  }
-  return null;
+  if (!item) return null;
+  const handles = getCanvasItemHandles(item, getCanvasItemSize(selectedCanvasItem, item));
+  const resize = distance(point, handles.resize);
+  const rotate = distance(point, handles.rotate);
+  const nearest = Math.min(resize, rotate);
+  if (nearest > 18 / Math.max(0.01, viewport.scale) || nearest >= distance(point, item)) return null;
+  return rotate < resize ? "rotate" : "resize";
 }
 
 // 取込動画の再生・停止を切り替えます。
@@ -3486,9 +3497,8 @@ function handlePointerDown(event) {
   canvas.setPointerCapture(event.pointerId);
   // 操作ヒントを隠します。
   canvasHint.classList.add("hidden");
-  // 選択・消去・テキストはCanvas全体、それ以外はコート外周内の座標を使います。
-  const pointerPoint = pointerToCourt(event);
-  const rawPoint = ["select", "erase", "text"].includes(state.activeTool) ? pointerPoint : clampPoint(pointerPoint);
+  // マーカー、線、文字、画像・動画を同じ座標で扱います。
+  const rawPoint = pointerToCourt(event);
   // 選択ツールの場合を処理します。
   if (state.activeTool === "select") {
     // 選択中素材の変形ハンドルを優先して確認します。
@@ -3511,16 +3521,13 @@ function handlePointerDown(event) {
         syncTextOutlineButtons();
       }
       const itemSize = canvasItem ? getCanvasItemSize(target, canvasItem) : null;
-      const handlePoint = transform && canvasItem ? (transform === "resize"
-        ? itemLocalToCourt(canvasItem, itemSize.width / 2, itemSize.height / 2)
-        : itemLocalToCourt(canvasItem, 0, -itemSize.height / 2 - 28 / Math.max(0.01, viewport.scale))) : null;
       // ドラッグ前の状態を保存します。
       dragSession = {
         // 操作中Pointer IDを保存します。
         pointerId: event.pointerId,
         // 短い文字にハンドルの判定が重なっても、文字上のタップは編集できます。
         textTapStart: event.pointerType === "touch" && target.type === "text" && findTextAt(rawPoint)?.id === target.id
-          && (!handlePoint || distance(rawPoint, canvasItem) < distance(rawPoint, handlePoint))
+          && !transform
           ? { x: event.clientX, y: event.clientY } : null,
         // ドラッグ対象を保存します。
         target,
@@ -3578,17 +3585,8 @@ function handlePointerDown(event) {
       if (state.activeStepId !== stepId) return;
       // 新しいテキストデータを仮作成します。
       const textItem = { id: makeId("text"), text: enteredText.trim(), x: rawPoint.x, y: rawPoint.y, color: state.activeLineColor, font: normalizeTextFont(state.activeTextFont), outline: state.activeTextOutline !== false, fontSize: TEXT_FONT_SIZE, scale: 1, rotation: 0 };
-      // テキスト全体がコート内へ収まる位置を計算します。
-      const position = clampTextPosition(textItem, rawPoint);
-      // 履歴付きでテキストを追加します。
-      commitMutation(() => {
-        // 配置位置Xを設定します。
-        textItem.x = position.x;
-        // 配置位置Yを設定します。
-        textItem.y = position.y;
-        // 現在STEPへ追加します。
-        getActiveStep().texts.push(textItem);
-      });
+      // 入力中に画面サイズが変わっても、最初に押した位置を保ちます。
+      commitMutation(() => getActiveStep().texts.push(textItem));
       // 追加したテキストを選択してすぐ変形できるようにします。
       selectedCanvasItem = { type: "text", id: textItem.id };
       setTool("select");
@@ -3681,12 +3679,6 @@ function editCourtText(textItem) {
     commitMutation(() => {
       // 新しい文字列を保存します。
       textItem.text = editedText.trim();
-      // 文字幅変更後もコート内へ収めます。
-      const next = clampTextPosition(textItem, textItem);
-      // X位置を補正します。
-      textItem.x = next.x;
-      // Y位置を補正します。
-      textItem.y = next.y;
     });
     // 編集結果を通知します。
     showToast("テキストを変更しました");
@@ -3758,8 +3750,7 @@ function handlePointerMove(event) {
       const player = step.players.find((item) => item.id === dragSession.target.id);
       // 選手が見つかった場合は位置を更新します。
       if (player) {
-        // 選手をコート内へ収めます。
-        const next = clampPoint(point, getPlayerRadius() + 4);
+        const next = clampCanvasPoint(point);
         const dx = next.x - player.x;
         const dy = next.y - player.y;
         getStepBalls(step).forEach((ball) => {
@@ -3775,43 +3766,24 @@ function handlePointerMove(event) {
         player.y = next.y;
       }
     }
-    // 対象がテキストの場合を処理します。
-    if (dragSession.target.type === "text") {
-      // 対象テキストを探します。
-      const textItem = step.texts.find((item) => item.id === dragSession.target.id);
-      // テキストが見つかった場合は位置を更新します。
-      if (textItem) {
-        if (dragSession.transform === "resize") {
-          const ratio = Math.max(0.25, Math.min(5, distance(point, textItem) / dragSession.initial.pointerDistance));
-          textItem.scale = Math.max(0.25, Math.min(5, dragSession.initial.scale * ratio));
-        } else if (dragSession.transform === "rotate") {
-          const currentAngle = Math.atan2(point.y - textItem.y, point.x - textItem.x);
-          textItem.rotation = dragSession.initial.rotation + currentAngle - dragSession.initial.pointerAngle;
+    // テキストと画像・動画は、つかんだ位置からの差分を保って移動します。
+    const item = getSelectedCanvasItem(dragSession.target);
+    if (item) {
+      const { transform, initial, offset, target } = dragSession;
+      if (transform === "resize") {
+        const minFactor = target.type === "text" ? 0.25 : 0.2;
+        const factor = Math.max(minFactor, Math.min(5, distance(point, item) / initial.pointerDistance));
+        if (target.type === "text") {
+          item.scale = Math.max(0.25, Math.min(5, initial.scale * factor));
         } else {
-          const desired = { x: point.x - dragSession.offset.x, y: point.y - dragSession.offset.y };
-          const next = clampTextPosition(textItem, desired);
-          textItem.x = next.x;
-          textItem.y = next.y;
+          item.width = Math.max(40, initial.width * factor);
+          item.height = Math.max(40, initial.height * factor);
         }
-      }
-    }
-    // 対象が画像・動画の場合を処理します。
-    if (dragSession.target.type === "media") {
-      const mediaItem = step.media.find((item) => item.id === dragSession.target.id);
-      if (mediaItem) {
-        if (dragSession.transform === "resize") {
-          const ratio = Math.max(0.2, Math.min(5, distance(point, mediaItem) / dragSession.initial.pointerDistance));
-          mediaItem.width = Math.max(40, dragSession.initial.width * ratio);
-          mediaItem.height = Math.max(40, dragSession.initial.height * ratio);
-        } else if (dragSession.transform === "rotate") {
-          const currentAngle = Math.atan2(point.y - mediaItem.y, point.x - mediaItem.x);
-          mediaItem.rotation = dragSession.initial.rotation + currentAngle - dragSession.initial.pointerAngle;
-        } else {
-          const desired = { x: point.x - dragSession.offset.x, y: point.y - dragSession.offset.y };
-          const next = clampCanvasItemCenter(desired, mediaItem.width, mediaItem.height);
-          mediaItem.x = next.x;
-          mediaItem.y = next.y;
-        }
+      } else if (transform === "rotate") {
+        const angle = Math.atan2(point.y - item.y, point.x - item.x);
+        item.rotation = initial.rotation + angle - initial.pointerAngle;
+      } else {
+        Object.assign(item, clampCanvasPoint({ x: point.x - offset.x, y: point.y - offset.y }));
       }
     }
     // 対象がコーンの場合を処理します。
@@ -3820,8 +3792,7 @@ function handlePointerMove(event) {
       const cone = step.cones.find((item) => item.id === dragSession.target.id);
       // コーンが見つかった場合は位置を更新します。
       if (cone) {
-        // コーンをコート内へ収めます。
-        const next = clampPoint(point, Math.max(CONE_WIDTH, CONE_HEIGHT) / 2 + 4);
+        const next = clampCanvasPoint(point);
         // X位置を更新します。
         cone.x = next.x;
         // Y位置を更新します。
@@ -3830,8 +3801,7 @@ function handlePointerMove(event) {
     }
     // 対象がボールの場合を処理します。
     if (dragSession.target.type === "ball") {
-      // ボールをコート内へ収めます。
-      const next = clampPoint(point, getBallRadius() + 4);
+      const next = clampCanvasPoint(point);
       const ball = getStepBalls(step).find((item) => item.id === dragSession.target.id);
       if (ball) {
         // 対象IDのボール位置だけを更新します。
@@ -3848,8 +3818,7 @@ function handlePointerMove(event) {
   }
   // 描画中の場合を処理します。
   if (drawSession && drawSession.pointerId === event.pointerId) {
-    // 終点をコート内へ収めます。
-    const next = clampPoint(point);
+    const next = clampCanvasPoint(point);
     // 曲線対応ツールかどうかを判定します。
     const capturesPath = FREEHAND_LINE_TYPES.has(drawSession.type);
     // 曲線対応ツールでは軌跡点を追加します。
@@ -3891,8 +3860,7 @@ function handlePointerUp(event) {
   }
   // 描画中の場合を処理します。
   if (drawSession && drawSession.pointerId === event.pointerId) {
-    // Pointer終了位置をコート内へ収めます。
-    const finalPoint = clampPoint(pointerToCourt(event));
+    const finalPoint = clampCanvasPoint(pointerToCourt(event));
     // フリーハンド系ツールの場合を処理します。
     if (FREEHAND_LINE_TYPES.has(drawSession.type)) {
       // 最後の現在点を軌跡点列へ補います。
@@ -5778,35 +5746,194 @@ function clearLines() {
   showToast("現在STEPの線を消しました");
 }
 
-// 作戦全体を初期状態へ戻します。
-function resetBoard() {
-  // 確認ダイアログでキャンセルされた場合は終了します。
-  if (!window.confirm("現在の作戦を初期化します。よろしいですか？")) {
+// 初期化で選べる配置は、作戦名やフォルダ情報を含まない1つのSTEPです。
+const layoutDialog = document.getElementById("layoutDialog");
+const layoutList = document.getElementById("layoutList");
+const layoutNameDialog = document.getElementById("layoutNameDialog");
+const layoutName = document.getElementById("layoutName");
+const layoutStatus = document.getElementById("layoutStatus");
+const layoutNameStatus = document.getElementById("layoutNameStatus");
+const addLayoutButton = document.getElementById("addLayoutButton");
+const applyLayoutButton = document.getElementById("applyLayoutButton");
+const standardLayoutName = "標準配置";
+let layoutRequest = 0;
+let layoutSaving = false;
+
+function layoutSnapshot(source) {
+  const step = source.steps.find(item => item.id === source.activeStepId);
+  if (!step || !Array.isArray(step.players) || !Array.isArray(step.balls) || !step.balls.length) {
+    throw new Error("初期配置のデータを確認してください。");
+  }
+  return {
+    schemaVersion: source.schemaVersion, courtMode: source.courtMode, courtRotation: source.courtRotation,
+    playerSize: source.playerSize, ballSize: source.ballSize, showMovementLines: source.showMovementLines,
+    movementSpeed: source.movementSpeed, playbackSpeed: source.playbackSpeed,
+    activeLineColor: source.activeLineColor, activeTextFont: source.activeTextFont, activeTextOutline: source.activeTextOutline,
+    steps: [{ ...step, label: "STEP 1" }], activeStepId: step.id
+  };
+}
+
+function applyLayout(source) {
+  const fresh = { ...createInitialState(), schemaVersion: SCHEMA_VERSION };
+  if (source) Object.assign(fresh, layoutSnapshot(source));
+  applySnapshot(fresh);
+  setTool("select");
+  resizeCanvas();
+}
+
+function layoutMessage(element, message, error = false) {
+  element.textContent = message;
+  element.classList.toggle("error", error);
+}
+
+function appendLayoutChoice(id, title, selected) {
+  const label = document.createElement("label");
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "layout";
+  radio.value = id;
+  radio.checked = selected;
+  label.append(radio, document.createTextNode(title));
+  layoutList.appendChild(label);
+}
+
+// 一覧を開くたびに同じOneDriveアカウントの最新の登録名を取得します。
+async function resetBoard(saved = null) {
+  if (layoutDraft || layoutDialog.open) return;
+  if (playSaveInProgress || activeVideoRecorder) return showToast("保存・録画が終わってから初期化してください");
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  const request = ++layoutRequest;
+  layoutList.replaceChildren();
+  appendLayoutChoice("", `${standardLayoutName}（ハーフ・攻撃5人）`, !saved);
+  if (saved) appendLayoutChoice(saved.id, saved.name, true);
+  applyLayoutButton.disabled = false;
+  const storage = window.OneDriveStorage;
+  addLayoutButton.disabled = !storage?.isConnected();
+  layoutDialog.showModal();
+  if (addLayoutButton.disabled) {
+    layoutMessage(layoutStatus, "配置の追加・読み込みには、雲アイコンからOneDriveに接続してください。");
     return;
   }
-  // 変更前状態を履歴へ保存します。
-  pushUndo();
-  // 初期状態を作ります。
-  const fresh = createInitialState();
-  // 選択中ツールは維持します。
-  fresh.activeTool = state.activeTool;
-  // 現在の動画再生と一時URLを破棄します。
-  clearMediaElementCache();
-  // 状態を置き換えます。
-  state = fresh;
-  // 素材選択状態を解除します。
-  selectedCanvasItem = null;
-  // 作戦名入力欄を同期します。
-  playNameInput.value = state.playName;
-  // 現在利用できる先頭保存フォルダへ選択欄を同期します。
-  renderSaveFolderOptions(state.libraryMeta.folder);
-  // 画面を同期します。
-  syncInterface();
-  // 全面から半面へ戻った場合もCanvasの比率と変換情報を即時再計算します。
-  resizeCanvas();
-  // 結果を通知します。
-  showToast("初期状態へ戻しました");
+  layoutMessage(layoutStatus, saved ? `「${saved.name}」をOneDriveに保存しました。` : "OneDriveから読み込み中…");
+  try {
+    const layouts = await storage.listInitialLayouts();
+    if (request !== layoutRequest || !layoutDialog.open) return;
+    for (const item of layouts) {
+      if (item.id !== saved?.id) appendLayoutChoice(item.id, item.name, false);
+    }
+    if (!saved) layoutMessage(layoutStatus, "「追加する」で現在のSTEPをもとに初期配置を作れます。");
+  } catch {
+    if (request === layoutRequest) layoutMessage(layoutStatus, saved ? "保存しました。他の配置は再度開くと読み込めます。" : "OneDriveの一覧を取得できませんでした。閉じて再度お試しください。", true);
+  }
 }
+
+document.getElementById("closeLayoutButton").addEventListener("click", () => layoutDialog.close());
+document.getElementById("layoutForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (applyLayoutButton.disabled) return;
+  const request = ++layoutRequest;
+  const choice = layoutList.querySelector(":checked");
+  const name = choice.parentElement.textContent;
+  applyLayoutButton.disabled = addLayoutButton.disabled = true;
+  layoutMessage(layoutStatus, "初期配置を読み込み中…");
+  try {
+    const source = choice.value ? await window.OneDriveStorage.loadInitialLayout(choice.value) : null;
+    if (request !== layoutRequest || !layoutDialog.open) return;
+    const before = createSnapshot();
+    try {
+      applyLayout(source);
+    } catch (error) {
+      applySnapshot(before);
+      resizeCanvas();
+      throw error;
+    }
+    pushUndo(before);
+    layoutDialog.close();
+    showToast(`「${name}」で初期化しました`);
+  } catch {
+    if (request !== layoutRequest) return;
+    layoutMessage(layoutStatus, "初期配置を読み込めませんでした。元の作戦はそのままです。", true);
+    applyLayoutButton.disabled = false;
+    addLayoutButton.disabled = !window.OneDriveStorage?.isConnected();
+  }
+});
+
+// 登録中の自動保存・取り消し履歴を元の作戦と分けます。
+addLayoutButton.addEventListener("click", () => {
+  if (layoutDraft || !window.OneDriveStorage?.isConnected()) return;
+  layoutDialog.close();
+  const original = createSnapshot();
+  layoutDraft = { original, undoStack, redoStack, tool: state.activeTool, account: window.OneDriveStorage.status().username };
+  undoStack = [];
+  redoStack = [];
+  layoutName.value = "";
+  document.body.classList.add("editing-layout");
+  applyLayout(original);
+  canvasHint.classList.add("hidden");
+});
+
+function finishLayoutEdit() {
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  if (isCoachingMode) setCoachingMode(false);
+  if (isFocusMode) setFocusMode(false);
+  document.body.classList.remove("editing-layout");
+  undoStack = layoutDraft.undoStack;
+  redoStack = layoutDraft.redoStack;
+  applySnapshot(layoutDraft.original);
+  setTool(layoutDraft.tool);
+  layoutDraft = null;
+  resizeCanvas();
+}
+
+document.getElementById("defaultLayoutButton").addEventListener("click", () => {
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  pushUndo();
+  applyLayout();
+});
+document.getElementById("cancelLayoutButton").addEventListener("click", finishLayoutEdit);
+function promptLayoutName() {
+  if (!layoutDraft || layoutNameDialog.open) return;
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  layoutMessage(layoutNameStatus, "");
+  layoutNameDialog.showModal();
+}
+document.getElementById("nameLayoutButton").addEventListener("click", promptLayoutName);
+document.getElementById("backToLayoutButton").addEventListener("click", () => layoutNameDialog.close());
+layoutNameDialog.addEventListener("cancel", event => { if (layoutSaving) event.preventDefault(); });
+document.getElementById("layoutNameForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (layoutSaving || !layoutDraft) return;
+  const name = layoutName.value.trim();
+  if (!name || name === standardLayoutName || /["*:<>?\/\\|]|\.$/.test(name)) {
+    layoutMessage(layoutNameStatus, "標準配置以外の名前を入力してください。OneDriveで使えない記号は除いてください。", true);
+    layoutName.focus();
+    return;
+  }
+  const storage = window.OneDriveStorage;
+  const controls = [layoutName, document.getElementById("backToLayoutButton"), document.getElementById("saveLayoutButton")];
+  layoutSaving = true;
+  controls.forEach(control => { control.disabled = true; });
+  layoutMessage(layoutNameStatus, "OneDriveに保存中…");
+  try {
+    if (!storage.isConnected() || storage.status().username !== layoutDraft.account) {
+      throw new Error("OneDriveの接続またはアカウントを確認してください。");
+    }
+    const entries = await storage.listInitialLayouts();
+    if (entries.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error("同じ名前が登録されています。別の名前を入力してください。");
+    }
+    await syncVideosToOneDrive(storage.layoutFolder, name);
+    const saved = await storage.saveInitialLayout(name, layoutSnapshot(createSnapshot()));
+    layoutNameDialog.close();
+    finishLayoutEdit();
+    resetBoard(saved);
+  } catch (error) {
+    layoutMessage(layoutNameStatus, error.message || "保存に失敗しました。編集内容はそのままです。", true);
+  } finally {
+    layoutSaving = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+});
 
 // 現在作戦をPNGへ出力します。
 function exportPng() {
@@ -6562,6 +6689,7 @@ async function requestFolderApi(path, options = {}) {
 // 保存が終わるまで表示を残し、連打による重複書込みを防ぎます。
 let playSaveInProgress = false;
 async function savePlayToLibraryForUpdateGuard() {
+  if (layoutDraft) return promptLayoutName();
   if (playSaveInProgress) return;
   playSaveInProgress = true;
   const button = document.getElementById("savePlayButton");
@@ -7217,6 +7345,7 @@ async function deleteLibraryItemForUpdateGuard(item) {
 
 // 作業中状態を自動保存します。
 function autosave() {
+  if (layoutDraft) return;
   try {
     // 現在スナップショットを保存します。
     localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(createSnapshot()));
@@ -7695,7 +7824,7 @@ focusUndoButton.addEventListener("click", undo);
 // 最大表示中のやり直しボタンを登録します。
 focusRedoButton.addEventListener("click", redo);
 // 初期化ボタンを登録します。
-document.getElementById("resetButton").addEventListener("click", resetBoard);
+document.getElementById("resetButton").addEventListener("click", () => resetBoard());
 // STEP追加ボタンを登録します。
 document.getElementById("addStepButton").addEventListener("click", requestStepDuplication);
 // 現在STEPの前後移動を登録します。
@@ -7977,4 +8106,4 @@ async function deleteLibraryItem(...args){zeroOneUpdateBusy++;try{return await d
 async function applySaveFolders(...args){zeroOneUpdateBusy++;try{return await applySaveFoldersForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
 async function persistLibraryCache(...args){zeroOneUpdateBusy++;try{return await persistLibraryCacheForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
 async function exportPlaybackVideo(...args){zeroOneUpdateBusy++;try{return await exportPlaybackVideoForUpdateGuard(...args);}finally{zeroOneUpdateBusy--;}}
-window.ZeroOneUpdateGuard=()=>{let dirty=true;try{dirty=autosaveWarningShown||localStorage.getItem(AUTOSAVE_KEY)!==JSON.stringify(createSnapshot())||playNameInput.value!==state.playName||JSON.stringify(String(playTagsInput?.value||'').split(',').map(tag=>tag.trim()).filter(Boolean))!==JSON.stringify(state.libraryMeta?.tags||[])||Boolean(playFavoriteInput?.checked)!==Boolean(state.libraryMeta?.favorite);}catch{}return {ready:true,busy:Boolean(zeroOneUpdateBusy||connectionSync.state==='busy'||folderSettingsSyncPromise||playSaveInProgress||['checking','connecting'].includes(window.OneDriveStorage?.status?.().state)||bulkTransferInProgress||dragSession||drawSession||playbackVisual||playbackTimer||playbackFrame),dirty:dirty||Boolean(document.querySelector('dialog[open] input:not([readonly]),dialog[open] textarea')),message:'編集中の内容を保存し、入力画面を閉じてから更新してください。'};};
+window.ZeroOneUpdateGuard=()=>{let dirty=true;try{dirty=Boolean(layoutDraft)||autosaveWarningShown||localStorage.getItem(AUTOSAVE_KEY)!==JSON.stringify(createSnapshot())||playNameInput.value!==state.playName||JSON.stringify(String(playTagsInput?.value||'').split(',').map(tag=>tag.trim()).filter(Boolean))!==JSON.stringify(state.libraryMeta?.tags||[])||Boolean(playFavoriteInput?.checked)!==Boolean(state.libraryMeta?.favorite);}catch{}return {ready:true,busy:Boolean(zeroOneUpdateBusy||connectionSync.state==='busy'||folderSettingsSyncPromise||playSaveInProgress||['checking','connecting'].includes(window.OneDriveStorage?.status?.().state)||bulkTransferInProgress||dragSession||drawSession||playbackVisual||playbackTimer||playbackFrame),dirty:dirty||Boolean(document.querySelector('dialog[open] input:not([readonly]),dialog[open] textarea')),message:'編集中の内容を保存し、入力画面を閉じてから更新してください。'};};

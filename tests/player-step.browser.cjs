@@ -260,6 +260,170 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             }
             await page.locator('#exitFocusButton').click();
           });
+          await check(label, 'P14 long text stays at its tapped position and can be moved across the whole canvas', async () => {
+            await fixture(page);
+            await page.evaluate(() => setTool('text'));
+            await page.locator('#tacticsCanvas').scrollIntoViewIfNeeded();
+            const box = await page.locator('#tacticsCanvas').boundingBox();
+            const x = box.x + 7, y = box.y + box.height / 2;
+            if (config.name === 'desktop') await page.mouse.click(x, y);
+            else await page.touchscreen.tap(x, y);
+            await page.locator('#courtTextInput').fill('ボールを持たない選手の動き'.repeat(3));
+            await page.locator('#applyCourtTextButton').click();
+            const item = (await snapshot(page)).steps[0].texts[0];
+            const pos = await courtPoint(page, item);
+            assert(Math.abs(pos.x - x) < 2 && Math.abs(pos.y - y) < 2);
+            await page.evaluate(() => editCourtText(getActiveStep().texts[0]));
+            await page.locator('#courtTextInput').fill('スクリーンのタイミング'.repeat(6));
+            await page.locator('#applyCourtTextButton').click();
+            const edited = (await snapshot(page)).steps[0].texts[0];
+            assert.equal(edited.x, item.x); assert.equal(edited.y, item.y);
+            await page.mouse.move(pos.x, pos.y); await page.mouse.down();
+            await page.mouse.move(box.x + box.width - 6, y, { steps: 5 }); await page.mouse.up();
+            const moved = (await snapshot(page)).steps[0].texts[0];
+            assert(Math.abs((await courtPoint(page, moved)).x - (box.x + box.width - 6)) < 3);
+            await page.evaluate(() => undo()); assert.deepEqual((await snapshot(page)).steps[0].texts[0], edited);
+            await page.evaluate(() => redo()); assert.deepEqual((await snapshot(page)).steps[0].texts[0], moved);
+            await page.reload(); await ready(page); assert.deepEqual((await snapshot(page)).steps[0].texts[0], moved);
+          });
+          await check(label, 'P15 oversized rotated text, images and videos move to the margin with reachable handles', async () => {
+            await page.locator('#maximizeCourtButton').click();
+            await page.waitForFunction(() => isFocusMode && Math.abs(viewport.cssHeight - innerHeight) < 2);
+            for (const kind of ['text', 'image', 'video']) {
+              await fixture(page);
+              const point = await page.evaluate(kind => {
+                const step = getActiveStep(), item = { id: 'large', x: 460, y: 520, rotation: 0.35 };
+                if (kind === 'text') {
+                  step.texts.push({ ...item, text: 'ロングパスのタイミング', color: 'black', fontSize: 60, scale: 5 });
+                } else {
+                  mediaElementCache.set(item.id, { status: 'loading' });
+                  step.media.push({ ...item, type: kind, width: 2800, height: 1800 });
+                }
+                render();
+                return item;
+              }, kind);
+              const start = await courtPoint(page, point), box = await page.locator('#tacticsCanvas').boundingBox();
+              await page.mouse.move(start.x, start.y); await page.mouse.down();
+              await page.mouse.move(box.x + box.width - 5, box.y + box.height - 6, { steps: 4 }); await page.mouse.up();
+              const result = await page.evaluate(() => {
+                const item = getSelectedCanvasItem(), handles = getCanvasItemHandles(item, getCanvasItemSize(selectedCanvasItem, item));
+                return { item, handles, hits: [findCanvasItemTransformHandle(handles.rotate), findCanvasItemTransformHandle(handles.resize)] };
+              });
+              const end = await courtPoint(page, result.item);
+              assert(Math.abs(end.x - (box.x + box.width - 5)) < 3 && Math.abs(end.y - (box.y + box.height - 6)) < 3, kind);
+              assert.deepEqual(result.hits, ['rotate', 'resize']);
+              for (const h of Object.values(result.handles)) {
+                const pos = await courtPoint(page, h);
+                assert(pos.x >= box.x + 9 && pos.y >= box.y + 9 && pos.x <= box.x + box.width - 9 && pos.y <= box.y + box.height - 9);
+              }
+            }
+          });
+          await check(label, 'P16 markers and hand-drawn lines use the same visible margins', async () => {
+            await fixture(page);
+            const box = await page.locator('#tacticsCanvas').boundingBox();
+            const step = (await snapshot(page)).steps[0];
+            for (const [name, index, fraction] of [['players', 0, 0.3], ['balls', 2, 0.5], ['cones', 0, 0.7]]) {
+              const start = await courtPoint(page, step[name][index]);
+              const x = box.x + 5, y = box.y + box.height * fraction;
+              await page.mouse.move(start.x, start.y); await page.mouse.down();
+              await page.mouse.move(x, y, { steps: 4 }); await page.mouse.up();
+              const pos = await courtPoint(page, (await snapshot(page)).steps[0][name][index]);
+              assert(Math.abs(pos.x - x) < 2 && Math.abs(pos.y - y) < 2, name);
+            }
+            await page.evaluate(() => setTool('free'));
+            await page.mouse.move(box.x + 5, box.y + 100); await page.mouse.down();
+            await page.mouse.move(box.x + box.width - 5, box.y + 100, { steps: 6 }); await page.mouse.up();
+            const line = (await snapshot(page)).steps[0].lines[0];
+            assert(Math.abs((await courtPoint(page, line.start)).x - box.x - 5) < 2);
+            assert(Math.abs((await courtPoint(page, line.end)).x - (box.x + box.width - 5)) < 2);
+            await page.locator('#exitFocusButton').click();
+          });
+          await check(label, 'P17 default reset works without a connection and is reversible', async () => {
+            original = await fixture(page, true);
+            await page.locator('#resetButton').click();
+            assert(await page.locator('#addLayoutButton').isDisabled());
+            await page.locator('#closeLayoutButton').click();
+            assert.deepEqual(await snapshot(page), original);
+            await page.locator('#resetButton').click();
+            await page.locator('#applyLayoutButton').click();
+            const reset = await snapshot(page);
+            assert.equal(reset.steps.length, 1); assert.equal(reset.steps[0].players.length, 5);
+            await page.locator('#undoButton').click();
+            assert.deepEqual(await snapshot(page), original);
+          });
+          const connectLayouts = async (tab, stored = []) => tab.evaluate(stored => {
+            window.testLayouts = stored;
+            Object.assign(window.OneDriveStorage, {
+              isConnected: () => true,
+              status: () => ({ connected: true, username: 'test@example.invalid' }),
+              listInitialLayouts: async () => testLayouts.map(({ id, name }) => ({ id, name })),
+              saveInitialLayout: async (name, snapshot) => {
+                if (window.failSave) throw new Error('保存エラー');
+                const row = { id: 'layout-1', name, snapshot };
+                testLayouts.push(row); return row;
+              },
+              loadInitialLayout: async id => {
+                if (window.failRead) throw new Error('読込エラー');
+                return testLayouts.find(row => row.id === id).snapshot;
+              }
+            });
+          }, stored);
+          await check(label, 'P18 create a named layout in isolation, reject failed saves and restore the play', async () => {
+            await connectLayouts(page);
+            await page.evaluate(() => { state.playName = '元の作戦'; addStep('all'); });
+            original = await snapshot(page);
+            const prior = await page.evaluate(() => [localStorage.getItem(AUTOSAVE_KEY), undoStack.length, redoStack.length]);
+            await page.locator('#resetButton').click(); await page.locator('#addLayoutButton').click();
+            assert.equal((await snapshot(page)).steps.length, 1);
+            await page.locator('#defaultLayoutButton').click();
+            await page.locator('#cancelLayoutButton').click();
+            assert.deepEqual(await snapshot(page), original);
+            await page.locator('#resetButton').click(); await page.locator('#addLayoutButton').click();
+            await page.locator('#fullCourtButton').click();
+            await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '-layout-edit.png') });
+            assert.equal(await page.evaluate(() => localStorage.getItem(AUTOSAVE_KEY)), prior[0]);
+            await page.locator('#nameLayoutButton').click();
+            await page.locator('#layoutName').fill('   '); await page.locator('#saveLayoutButton').click();
+            assert(await page.locator('#layoutNameDialog').isVisible());
+            await page.locator('#layoutName').fill('ゾーン 2-3');
+            await page.evaluate(() => { window.failSave = true; });
+            await page.locator('#saveLayoutButton').click();
+            await page.waitForFunction(() => document.querySelector('#layoutNameStatus').textContent.includes('保存エラー'));
+            await page.evaluate(() => { window.failSave = false; });
+            await page.locator('#saveLayoutButton').click();
+            await page.locator('#layoutList label').nth(1).waitFor();
+            assert(await page.locator('#layoutList input').nth(1).isChecked());
+            assert.deepEqual(await snapshot(page), original);
+            assert.deepEqual(await page.evaluate(() => [localStorage.getItem(AUTOSAVE_KEY), undoStack.length, redoStack.length]), prior);
+            await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '-layouts.png') });
+            await page.locator('#closeLayoutButton').click();
+          });
+          await check(label, 'P19 second device lists, loads and undoes a OneDrive layout without overwriting it', async () => {
+            const saved = await page.evaluate(() => testLayouts);
+            assert.equal(saved.length, 1);
+            assert.equal(saved[0].snapshot.playName, undefined);
+            assert.equal(saved[0].snapshot.libraryMeta, undefined);
+            assert.equal(saved[0].snapshot.steps.length, 1);
+            await page.reload(); await ready(page); await connectLayouts(page, saved);
+            await page.locator('#resetButton').click();
+            await page.locator('#layoutList label').nth(1).click();
+            await page.evaluate(() => { window.failRead = true; });
+            await page.locator('#applyLayoutButton').click();
+            await page.waitForFunction(() => document.querySelector('#layoutStatus').textContent.includes('読み込めません'));
+            assert.deepEqual(await snapshot(page), original);
+            await page.evaluate(() => { window.failRead = false; });
+            await page.locator('#applyLayoutButton').click(); await page.locator('#layoutDialog').waitFor({ state: 'hidden' });
+            const restored = await snapshot(page);
+            assert.equal(restored.courtMode, 'full'); assert.equal(restored.playName, 'new play');
+            assert.deepEqual(restored.steps, saved[0].snapshot.steps);
+            await page.locator('#undoButton').click(); assert.deepEqual(await snapshot(page), original);
+            await page.locator('#resetButton').click(); await page.locator('#addLayoutButton').click();
+            await page.locator('#nameLayoutButton').click(); await page.locator('#layoutName').fill('ゾーン 2-3');
+            await page.locator('#saveLayoutButton').click();
+            assert.match(await page.locator('#layoutNameStatus').innerText(), /同じ名前/);
+            assert.deepEqual(await page.evaluate(() => testLayouts), saved);
+            await page.locator('#backToLayoutButton').click(); await page.locator('#cancelLayoutButton').click();
+          });
           await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '.png'), fullPage: true });
         } catch (error) { errors.push({ label, message: error.stack }); console.error('FAIL', label, error.message); }
         finally { await context.close(); }

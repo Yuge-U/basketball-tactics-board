@@ -167,6 +167,9 @@ window.OneDriveStorage = (() => {
       if (response.status === 401 || response.status === 403) {
         throw new OneDriveError("permission-denied", "OneDriveへのアクセス許可を確認してください。", details);
       }
+      if (response.status === 409 && details?.error?.code === "nameAlreadyExists") {
+        throw new OneDriveError("name-conflict", "同じ名前が登録されています。別の名前を入力してください。", details);
+      }
       if (response.status === 404) {
         throw new OneDriveError("not-found", "OneDrive上の作戦データが見つかりません。", details);
       }
@@ -295,6 +298,45 @@ window.OneDriveStorage = (() => {
       throw new OneDriveError("invalid-folder-settings", "OneDrive上の保存フォルダ設定を読み込めませんでした。");
     }
     return parsed;
+  }
+
+  // 登録ごとに別ファイルを使い、ほかの端末で作った配置を上書きしません。
+  const layoutFolder = "_canvas-layouts";
+  const layoutExtension = ".canvas-layout";
+
+  async function listInitialLayouts() {
+    const root = await getAppRoot();
+    const folder = (await listChildren(root.id)).find(item => item.folder && item.name.toLowerCase() === layoutFolder);
+    if (!folder) return [];
+    return (await listChildren(folder.id))
+      .filter(item => item.file && item.name.toLowerCase().endsWith(layoutExtension))
+      .map(item => ({ id: item.id, name: item.name.slice(0, -layoutExtension.length) }))
+      .sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+  }
+
+  async function saveInitialLayout(name, snapshot) {
+    if (!name || name !== safeFileName(name)) {
+      throw new OneDriveError("invalid-name", "OneDriveに保存できる名前を入力してください。");
+    }
+    const folder = await ensureFolderPath(layoutFolder);
+    const filename = encodeURIComponent(name + layoutExtension);
+    const result = await graphRequest(
+      `/me/drive/items/${encodeURIComponent(folder.id)}:/${filename}:/content?@microsoft.graph.conflictBehavior=fail`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ format: "zeroone-canvas-layout", version: 1, snapshot })
+      }
+    );
+    return { id: result.id, name };
+  }
+
+  async function loadInitialLayout(id) {
+    const data = await loadJsonById(id);
+    if (data?.format !== "zeroone-canvas-layout" || data.version !== 1 || data.snapshot?.steps?.length !== 1) {
+      throw new OneDriveError("invalid-layout", "この初期配置を読み込めません。");
+    }
+    return data.snapshot;
   }
 
   async function backupAll(onProgress) {
@@ -488,6 +530,10 @@ window.OneDriveStorage = (() => {
     signOut,
     checkConnection,
     save,
+    layoutFolder,
+    listInitialLayouts,
+    loadInitialLayout,
+    saveInitialLayout,
     saveFolderSettings,
     loadFolderSettings,
     backupAll,
