@@ -718,7 +718,7 @@ button:disabled {
 .library-dialog.court-text-dialog { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
 .library-dialog.court-text-dialog::backdrop { backdrop-filter: none; }
 .library-dialog.step-duplicate-dialog { position: fixed; inset: 0; margin: auto; width: min(460px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); overflow: auto; }
-.step-duplicate-dialog > p { margin: 0 20px; font-size: 14px; line-height: 1.6; }
+.step-duplicate-dialog > p { margin: 12px 20px 0; font-size: 14px; line-height: 1.6; }
 .step-duplicate-actions { display: grid; gap: 10px; padding: 18px 20px 20px; }
 .court-text-content { display: grid; gap: 14px; padding: 20px; }
 .court-text-content input { width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
@@ -1073,7 +1073,7 @@ button:disabled {
   display: none;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 216px);
   padding: 7px;
   border-radius: 14px;
   background: rgba(17, 24, 39, 0.66);
@@ -1085,7 +1085,7 @@ button:disabled {
 .focus-step-list {
   display: flex;
   gap: 7px;
-  max-width: calc(100vw - 180px);
+  min-width: 0;
   overflow-x: auto;
   padding: 0;
   scrollbar-width: thin;
@@ -1100,6 +1100,16 @@ button:disabled {
 .focus-step-actions .focus-button {
   width: 34px;
   height: 34px;
+}
+
+.focus-step-actions .focus-button:enabled {
+  color: #fff;
+  opacity: 0.9;
+}
+
+.focus-step-actions .danger {
+  margin-left: 4px;
+  background: var(--danger);
 }
 
 /* 最大表示中のSTEPボタンです。 */
@@ -1208,6 +1218,10 @@ body.board-focus .focus-controls {
 /* コート最大表示中だけSTEP一覧を表示します。 */
 body.board-focus .focus-step-dock {
   display: flex;
+}
+
+body.board-focus:has(.focus-step-dock:not(.hidden)) .toast {
+  bottom: calc(88px + env(safe-area-inset-bottom));
 }
 
 /* コート最大表示中は操作ヒントを隠します。 */
@@ -3073,6 +3087,19 @@ body.coaching-mode .focus-editor-toggle,
 body.coaching-mode .focus-playback-settings-panel,
 body.coaching-mode .mobile-brand-logo {
   display: none !important;
+}
+
+/* 狭い画面ではSTEP操作を下端の設定・編集ボタンの上に置き、右端のヘルプを避けます。 */
+@media (max-width: 500px) {
+  body.board-focus .focus-step-dock {
+    left: calc(50% - 20px);
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 72px);
+  }
+
+  body.board-focus:has(.focus-step-dock:not(.hidden)) .toast {
+    bottom: calc(140px + env(safe-area-inset-bottom));
+  }
 }
 
 /* 一覧は必要な時だけ画面の隅に表示し、再生・編集を妨げません。 */

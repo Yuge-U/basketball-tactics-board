@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ja">
-<head><meta name="zero-one-build" content="3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715" data-app="CANVAS" data-worker="service-worker.js" data-version-mount="#settingsDialog">
+<head><meta name="zero-one-build" content="51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3" data-app="CANVAS" data-worker="service-worker.js" data-version-mount="#settingsDialog">
 
-<script src="./brand-entry.js?v=20261007k&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
+<script src="./brand-entry.js?v=20261007k&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
   <!-- 文字コードをUTF-8に固定します。 -->
   <meta charset="UTF-8" />
   <!-- スマートフォンとタブレットで画面幅を正しく扱います。 -->
@@ -23,11 +23,11 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./safari-canvas-192-20261007j.png" /><link rel="alternate icon" type="image/png" sizes="512x512" href="./1_App/img/zeroone_icon_512.png?v=20261007d" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-zero-one-180-20261007m.png">
   <!-- 画面デザイン用のCSSを読み込みます。 -->
-  <link rel="stylesheet" href="./1_App/css/styles.css?v=52&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715" />
+  <link rel="stylesheet" href="./1_App/css/styles.css?v=59&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3" />
   <!-- ブラウザーのタブに表示する名前です。 -->
   <title>ZEROONE CANVAS｜動くバスケ作戦キャンバス</title>
-<link rel="stylesheet" href="./zero-one-connection.css?v=20261008-hub&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715">
-<link rel="stylesheet" href="./zero-one-update.css?build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715">
+<link rel="stylesheet" href="./zero-one-connection.css?v=20261008-hub&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3">
+<link rel="stylesheet" href="./zero-one-update.css?build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3">
 </head>
 <body><a class="mobile-brand-logo" href="#" aria-label="ZERO ONE CANVAS"><img src="./1_App/img/zeroone_icon_512.png?v=20261007d" alt="ZERO ONE"></a><div class="zeroone-splash" aria-hidden="true"><img src="./1_App/img/zeroone_icon_512.png?v=20261007d" alt=""><strong>ZERO ONE</strong><span>CANVAS</span></div>
   <!-- アプリ全体を包む領域です。 -->
@@ -235,6 +235,11 @@
               <button id="focusDuplicateStepButton" class="focus-button" type="button" aria-label="現在のSTEPを複製" title="現在のSTEPを複製">⧉</button>
               <button id="focusMoveStepBackwardButton" class="focus-button" type="button" aria-label="STEPを前へ移動" title="STEPを前へ移動">←</button>
               <button id="focusMoveStepForwardButton" class="focus-button" type="button" aria-label="STEPを次へ移動" title="STEPを次へ移動">→</button>
+              <button id="focusDeleteStepButton" class="focus-button danger" type="button" aria-label="現在のSTEPを削除" title="現在のSTEPを削除" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+                </svg>
+              </button>
             </div>
           </div>
           <!-- 最大表示中の動作順・速度・移動線設定です。 -->
@@ -524,10 +529,11 @@
 
   <dialog id="duplicateStepDialog" class="library-dialog step-duplicate-dialog" aria-labelledby="duplicateStepTitle" aria-describedby="duplicateStepDescription">
     <div class="dialog-header"><h2 id="duplicateStepTitle">STEPの複製</h2></div>
-    <p id="duplicateStepDescription">選手・ボールの移動前と移動後、どちらの配置を複製しますか？</p>
+    <p id="duplicateStepDescription">「すべて複製」は移動前の配置、線、動作順、コーチングポイントを引き継ぎます。</p>
     <div class="step-duplicate-actions">
       <button id="duplicateStepBeforeButton" class="button" type="button">移動前の配置で複製</button>
       <button id="duplicateStepAfterButton" class="button primary" type="button" autofocus>移動後の配置で複製</button>
+      <button id="duplicateStepAllButton" class="button" type="button">すべて複製（移動線を含む）</button>
       <button id="cancelDuplicateStepButton" class="button" type="button">キャンセル</button>
     </div>
   </dialog>
@@ -826,12 +832,12 @@
     });
   </script>
   <!-- 通常スクリプトとして読み込み、file://で直接開いた場合も動作させます。 -->
-  <script src="./zero-one-connection.js?v=20261008-hub&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-  <script defer src="./1_App/js/vendor/msal-browser.min.js?v=22&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-  <script defer src="./1_App/js/onedrive-config.js?v=22&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-  <script defer src="./1_App/js/onedrive-storage.js?v=45&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-  <script defer src="./1_App/js/folder-access.js?v=22&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-  <script defer src="./1_App/js/app.js?v=58&build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
-<script defer src="./zero-one-update.js?build=3dad66f4880263ee5c945279c8ce234da433f346ece9c37340eca60c7879b715"></script>
+  <script src="./zero-one-connection.js?v=20261008-hub&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+  <script defer src="./1_App/js/vendor/msal-browser.min.js?v=22&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+  <script defer src="./1_App/js/onedrive-config.js?v=22&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+  <script defer src="./1_App/js/onedrive-storage.js?v=45&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+  <script defer src="./1_App/js/folder-access.js?v=22&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+  <script defer src="./1_App/js/app.js?v=59&build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
+<script defer src="./zero-one-update.js?build=51a05fe593c9106e5e2e298cf0080ba320036373e769a263d4747483f1e772f3"></script>
 </body>
 </html>

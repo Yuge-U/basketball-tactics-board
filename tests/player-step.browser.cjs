@@ -27,7 +27,7 @@ async function fixture(page, actions = false) {
   return page.evaluate(actions => {
     if (playbackTimer) stopPlayback(false);
     const snapshot = createInitialState(); snapshot.schemaVersion = SCHEMA_VERSION;
-    const step = snapshot.steps[0]; step.id = 'player-step-source'; step.label = 'STEP 1'; step.note = '元のコーチングポイント';
+    const step = snapshot.steps[0]; step.id = 'player-step-source'; step.label = 'STEP 1'; step.note = actions ? '元のコーチングポイント' : '';
     step.players = [
       { id: 'p1', label: '1', side: 'offense', x: 200, y: 300 },
       { id: 'p2', label: '2', side: 'offense', x: 650, y: 600 },
@@ -181,6 +181,84 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             original = await fixture(page); await page.locator('#addStepButton').click();
             assert.equal(await page.locator('#duplicateStepDialog').isVisible(), false);
             const result = await snapshot(page); assert.equal(result.steps.length, 2); assert.deepEqual(result.steps[1].players, original.steps[0].players);
+          });
+          await check(label, 'P10 copy all keeps the entire STEP and independent editable lines', async () => {
+            await fixture(page, true);
+            original = await page.evaluate(() => {
+              getActiveStep().texts.push({ id: 'tip', text: 'カット', x: 350, y: 400, color: 'red', fontSize: 30 });
+              applySnapshot(createSnapshot());
+              return createSnapshot();
+            });
+            await page.locator('#addStepButton').click();
+            await page.locator('#duplicateStepAllButton').click();
+            const result = await snapshot(page), [source, copy] = result.steps;
+            assert.deepEqual(source, original.steps[0]);
+            assert.notEqual(copy.id, source.id);
+            assert.equal(result.activeStepId, copy.id);
+            assert.deepEqual(copy, { ...source, id: copy.id, label: 'STEP 2' });
+            assert.equal(await page.evaluate(() => undoStack.length), 1);
+            await page.keyboard.press('ControlOrMeta+z'); assert.deepEqual(await snapshot(page), original);
+            await page.keyboard.press('ControlOrMeta+Shift+z'); assert.deepEqual(await snapshot(page), result);
+            await page.reload(); await ready(page); assert.deepEqual(await snapshot(page), result);
+          });
+          await check(label, 'P11 focus copy and deletion preserve the original and protect the final STEP', async () => {
+            const press = selector => config.name === 'desktop' ? page.locator(selector).click() : page.locator(selector).tap();
+            await press('#maximizeCourtButton'); await page.waitForFunction(() => isFocusMode);
+            if (!await page.locator('#focusStepDock').isVisible()) await press('#focusStepsVisibilityButton');
+            await press('#focusDeleteStepButton');
+            assert.deepEqual((await snapshot(page)).steps, original.steps);
+            assert(await page.locator('#focusDeleteStepButton').isDisabled());
+            assert(await page.locator('#deleteStepButton').isDisabled());
+            await press('#focusDuplicateStepButton'); await press('#duplicateStepAllButton');
+            const result = await snapshot(page), [source, copy] = result.steps;
+            assert.deepEqual(copy, { ...source, id: copy.id, label: 'STEP 2' });
+            await page.evaluate(() => { getActiveStep().lines[0].points[0].x += 50; getActiveStep().texts[0].text = '変更'; });
+            assert.deepEqual((await snapshot(page)).steps[0], original.steps[0]);
+            const edited = await snapshot(page);
+            await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '-focus.png') });
+            await press('#focusDeleteStepButton');
+            assert.equal(await page.evaluate(() => isFocusMode), true);
+            assert.deepEqual((await snapshot(page)).steps, original.steps);
+            await page.keyboard.press('ControlOrMeta+z'); assert.deepEqual(await snapshot(page), edited);
+            await page.keyboard.press('ControlOrMeta+Shift+z'); assert.deepEqual((await snapshot(page)).steps, original.steps);
+            await press('#exitFocusButton'); await page.waitForFunction(() => !isFocusMode);
+          });
+          await check(label, 'P12 freehand-only and note-only STEPs offer full copy without redundant positions', async () => {
+            for (const noteOnly of [false, true]) {
+              await fixture(page);
+              const source = await page.evaluate(noteOnly => {
+                const step = getActiveStep();
+                if (noteOnly) step.note = '守備の位置';
+                else {
+                  const start = { x: 100, y: 200 }, end = { x: 300, y: 250 };
+                  step.lines.push({ id: 'drawing', type: 'free', color: 'blue', start, end, points: [start, { x: 240, y: 120 }, end] });
+                }
+                syncInterface(); return createSnapshot().steps[0];
+              }, noteOnly);
+              await page.locator('#addStepButton').click();
+              assert(await page.locator('#duplicateStepBeforeButton').isHidden());
+              await page.locator('#duplicateStepAllButton').click();
+              const copy = (await snapshot(page)).steps[1];
+              assert.deepEqual(copy, { ...source, id: copy.id, label: 'STEP 2' });
+            }
+          });
+          await check(label, 'P13 the active STEP and actions stay visible in a long list', async () => {
+            await fixture(page);
+            await page.evaluate(() => { for (let i = 0; i < 29; i++) addStep(); });
+            await page.locator('#maximizeCourtButton').click();
+            await page.locator('#focusStepsVisibilityButton').click();
+            await page.locator('#focusDeleteStepButton').click();
+            assert.equal(await page.locator('.focus-step-chip.active').textContent(), '29');
+            const bounds = await page.locator('#focusStepDock').boundingBox();
+            const active = await page.locator('.focus-step-chip.active').boundingBox();
+            const actions = await page.locator('.focus-step-actions').boundingBox();
+            assert(active.x >= bounds.x && active.x + active.width <= actions.x);
+            for (const selector of ['.focus-visibility-controls', '.focus-editor-toggle', '.shortcut-guide-toggle', '#toast']) {
+              const box = await page.locator(selector).boundingBox();
+              assert(!box || box.x + box.width <= bounds.x || box.x >= bounds.x + bounds.width ||
+                box.y + box.height <= bounds.y || box.y >= bounds.y + bounds.height, selector + ' overlaps the STEP dock');
+            }
+            await page.locator('#exitFocusButton').click();
           });
           await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '.png'), fullPage: true });
         } catch (error) { errors.push({ label, message: error.stack }); console.error('FAIL', label, error.message); }
