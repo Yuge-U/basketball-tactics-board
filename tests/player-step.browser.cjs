@@ -342,6 +342,8 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             original = await fixture(page, true);
             await page.locator('#resetButton').click();
             assert(await page.locator('#addLayoutButton').isDisabled());
+            assert(await page.locator('#refreshLayoutsButton').isDisabled());
+            assert(await page.locator('#layoutActions').isHidden());
             await page.locator('#closeLayoutButton').click();
             assert.deepEqual(await snapshot(page), original);
             await page.locator('#resetButton').click();
@@ -353,16 +355,27 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
           });
           const connectLayouts = async (tab, stored = []) => tab.evaluate(stored => {
             window.testLayouts = stored;
+            window.layoutReads = { list: 0, body: 0 };
             Object.assign(window.OneDriveStorage, {
               isConnected: () => true,
               status: () => ({ connected: true, username: 'test@example.invalid' }),
-              listInitialLayouts: async () => testLayouts.map(({ id, name }) => ({ id, name })),
-              saveInitialLayout: async (name, snapshot) => {
+              listInitialLayouts: async () => {
+                layoutReads.list++;
+                if (window.failList) throw new Error('一覧エラー');
+                return testLayouts.map(({ id, name, eTag }) => ({ id, name, eTag }));
+              },
+              deleteInitialLayout: async item => {
+                if (window.failDelete) throw new Error('削除エラー');
+                window.testLayouts = testLayouts.filter(row => row.id !== item.id);
+              },
+              saveInitialLayout: async (name, snapshot, existing) => {
                 if (window.failSave) throw new Error('保存エラー');
-                const row = { id: 'layout-1', name, snapshot };
-                testLayouts.push(row); return row;
+                const row = { id: existing?.id || 'layout-1', name, snapshot, eTag: (existing?.eTag || 0) + 1 };
+                window.testLayouts = [...testLayouts.filter(other => other.id !== row.id), row];
+                return row;
               },
               loadInitialLayout: async id => {
+                layoutReads.body++;
                 if (window.failRead) throw new Error('読込エラー');
                 return testLayouts.find(row => row.id === id).snapshot;
               }
@@ -398,7 +411,7 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '-layouts.png') });
             await page.locator('#closeLayoutButton').click();
           });
-          await check(label, 'P19 second device lists, loads and undoes a OneDrive layout without overwriting it', async () => {
+          await check(label, 'P19 cached layouts survive reload and refresh invalidates changed content', async () => {
             const saved = await page.evaluate(() => testLayouts);
             assert.equal(saved.length, 1);
             assert.equal(saved[0].snapshot.playName, undefined);
@@ -407,7 +420,16 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             await page.reload(); await ready(page); await connectLayouts(page, saved);
             await page.locator('#resetButton').click();
             await page.locator('#layoutList label').nth(1).click();
-            await page.evaluate(() => { window.failRead = true; });
+            assert.deepEqual(await page.evaluate(() => layoutReads), { list: 0, body: 0 });
+            await page.locator('#applyLayoutButton').click();
+            await page.locator('#undoButton').click();
+            assert.deepEqual(await snapshot(page), original);
+            await page.locator('#resetButton').click();
+            await page.locator('#layoutList label').nth(1).click();
+            assert.deepEqual(await page.evaluate(() => layoutReads), { list: 0, body: 0 });
+            saved[0].eTag++;
+            await page.evaluate(() => { testLayouts[0].eTag++; window.failRead = true; });
+            await page.locator('#refreshLayoutsButton').click();
             await page.locator('#applyLayoutButton').click();
             await page.waitForFunction(() => document.querySelector('#layoutStatus').textContent.includes('読み込めません'));
             assert.deepEqual(await snapshot(page), original);
@@ -423,6 +445,76 @@ const near = (actual, expected) => { assert(Math.abs(actual.x - expected.x) < in
             assert.match(await page.locator('#layoutNameStatus').innerText(), /同じ名前/);
             assert.deepEqual(await page.evaluate(() => testLayouts), saved);
             await page.locator('#backToLayoutButton').click(); await page.locator('#cancelLayoutButton').click();
+          });
+          await check(label, 'P20 edit and rename a saved layout in isolation, reuse the cached body', async () => {
+            const before = await page.evaluate(() => ({ ...layoutReads }));
+            await page.locator('#resetButton').click();
+            assert(await page.locator('#layoutActions').isHidden());
+            await page.locator('#layoutList label').nth(1).click();
+            await page.locator('#editLayoutButton').click();
+            assert.equal((await snapshot(page)).courtMode, 'full');
+            await page.locator('#halfCourtButton').click();
+            await page.locator('#cancelLayoutButton').click();
+            assert.deepEqual(await snapshot(page), original);
+            await page.locator('#resetButton').click();
+            await page.locator('#layoutList label').nth(1).click();
+            await page.locator('#editLayoutButton').click();
+            assert.equal((await snapshot(page)).courtMode, 'full');
+            assert.deepEqual(await page.evaluate(() => layoutReads), before);
+            await page.locator('#halfCourtButton').click();
+            await page.locator('#nameLayoutButton').click();
+            assert.equal(await page.locator('#layoutName').inputValue(), 'ゾーン 2-3');
+            await page.locator('#layoutName').fill('守備');
+            await page.locator('#saveLayoutButton').click();
+            await page.locator('#layoutList label').filter({ hasText: '守備' }).waitFor();
+            assert.deepEqual(await snapshot(page), original);
+            assert.deepEqual(await page.evaluate(() => testLayouts.map(item => [item.id, item.name, item.snapshot.courtMode])), [['layout-1', '守備', 'half']]);
+            await page.locator('#editLayoutButton').click();
+            assert.equal((await snapshot(page)).courtMode, 'half');
+            await page.locator('#nameLayoutButton').click();
+            await page.locator('#saveLayoutButton').click();
+            await page.locator('#layoutDialog').waitFor();
+            assert.equal(await page.locator('#layoutList label').count(), 2);
+          });
+          await check(label, 'P21 refresh failure retains choices, delete requires confirmation and preserves other layouts', async () => {
+            await page.evaluate(() => {
+              testLayouts.push({ ...testLayouts[0], id: 'layout-2', name: '追加分' });
+              window.failList = true;
+            });
+            await page.locator('#refreshLayoutsButton').click();
+            await page.waitForFunction(() => document.querySelector('#layoutStatus').textContent.includes('更新できません'));
+            assert.equal(await page.locator('#layoutList label').count(), 2);
+            await page.evaluate(() => { window.failList = false; });
+            await page.locator('#refreshLayoutsButton').click();
+            await page.locator('#layoutList label').nth(2).waitFor();
+            await page.locator('#deleteLayoutButton').click();
+            assert.match(await page.locator('#deleteLayoutMessage').innerText(), /守備/);
+            await page.locator('#cancelDeleteLayoutButton').click();
+            assert.equal(await page.evaluate(() => testLayouts.length), 2);
+            await page.evaluate(() => { window.failDelete = true; });
+            await page.locator('#deleteLayoutButton').click();
+            await page.locator('#confirmDeleteLayoutButton').click();
+            await page.waitForFunction(() => document.querySelector('#deleteLayoutStatus').textContent.includes('削除エラー'));
+            await page.evaluate(() => { window.failDelete = false; });
+            await page.locator('#confirmDeleteLayoutButton').click();
+            await page.locator('#deleteLayoutDialog').waitFor({ state: 'hidden' });
+            assert.deepEqual(await page.evaluate(() => testLayouts.map(row => row.name)), ['追加分']);
+            assert.deepEqual(await snapshot(page), original);
+            await page.locator('#closeLayoutButton').click();
+            const before = await page.evaluate(() => layoutReads.list);
+            await page.locator('#resetButton').click();
+            assert.equal(await page.locator('#layoutList label').count(), 2);
+            assert.equal(await page.evaluate(() => layoutReads.list), before);
+            await page.locator('#closeLayoutButton').click();
+            await page.evaluate(() => {
+              OneDriveStorage.status = () => ({ connected: true, username: 'other@example.invalid' });
+              window.testLayouts = [];
+            });
+            await page.locator('#resetButton').click();
+            await page.waitForFunction(() => !document.querySelector('#refreshLayoutsButton').disabled);
+            assert.equal(await page.locator('#layoutList label').count(), 1);
+            assert.equal(await page.evaluate(() => layoutReads.list), before + 1);
+            await page.locator('#closeLayoutButton').click();
           });
           await page.screenshot({ path: path.join(reportDir, label.replaceAll(' ', '-') + '.png'), fullPage: true });
         } catch (error) { errors.push({ label, message: error.stack }); console.error('FAIL', label, error.message); }
