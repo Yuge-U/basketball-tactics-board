@@ -52,6 +52,7 @@ window.OneDriveStorage = (() => {
       ...(auth?.status() || { state: "checking", account: false }),
       configured: isConfigured(),
       connected: isConnected(),
+      accountId: account?.homeAccountId || "",
       username: account?.username || "",
       name: account?.name || "",
       error: lastError,
@@ -113,7 +114,13 @@ window.OneDriveStorage = (() => {
         authority: window.OneDriveConfig?.authority || "https://login.microsoftonline.com/consumers",
         redirectUri: redirectUri(), accountKey: "zero-one-canvas-account"
       });
-      auth.subscribe(() => { account = auth.account; client = auth.client; lastError = auth.detail; emitStatus(); });
+      auth.subscribe(() => {
+        if (account?.homeAccountId !== auth.account?.homeAccountId || account?.username !== auth.account?.username) appRoot = null;
+        account = auth.account;
+        client = auth.client;
+        lastError = auth.detail;
+        emitStatus();
+      });
       account = await auth.init(); client = auth.client;
       lastError = auth.detail;
       emitStatus();
@@ -170,6 +177,9 @@ window.OneDriveStorage = (() => {
       if (response.status === 409 && details?.error?.code === "nameAlreadyExists") {
         throw new OneDriveError("name-conflict", "同じ名前が登録されています。別の名前を入力してください。", details);
       }
+      if (response.status === 412 && options.headers?.["If-Match"]) {
+        throw new OneDriveError("layout-changed", "別の端末で変更されました。初期配置の一覧で右上の更新ボタンを押してください。", details);
+      }
       if (response.status === 404) {
         throw new OneDriveError("not-found", "OneDrive上の作戦データが見つかりません。", details);
       }
@@ -189,7 +199,7 @@ window.OneDriveStorage = (() => {
 
   async function listChildren(parentId) {
     const items = [];
-    let next = `/me/drive/items/${encodeURIComponent(parentId)}/children?$select=id,name,lastModifiedDateTime,size,file,folder`;
+    let next = `/me/drive/items/${encodeURIComponent(parentId)}/children?$select=id,name,eTag,lastModifiedDateTime,size,file,folder`;
     while (next) {
       const page = await graphRequest(next);
       items.push(...(page.value || []));
@@ -310,25 +320,61 @@ window.OneDriveStorage = (() => {
     if (!folder) return [];
     return (await listChildren(folder.id))
       .filter(item => item.file && item.name.toLowerCase().endsWith(layoutExtension))
-      .map(item => ({ id: item.id, name: item.name.slice(0, -layoutExtension.length) }))
+      .map(item => ({ id: item.id, name: item.name.slice(0, -layoutExtension.length), eTag: item.eTag }))
       .sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
   }
 
-  async function saveInitialLayout(name, snapshot) {
+  // 一覧取得後に変更・削除された配置や、専用フォルダ以外の項目への操作を防ぎます。
+  async function checkInitialLayout(layout) {
+    const current = (await listInitialLayouts()).find(item => item.id === layout?.id);
+    if (!current?.eTag || current.eTag !== layout.eTag || current.name !== layout.name) {
+      throw new OneDriveError("layout-changed", "初期配置が変更または削除されました。一覧で右上の更新ボタンを押してください。");
+    }
+  }
+
+  async function deleteInitialLayout(layout) {
+    await checkInitialLayout(layout);
+    await graphRequest(`/me/drive/items/${encodeURIComponent(layout.id)}`, {
+      method: "DELETE", headers: { "If-Match": layout.eTag }
+    }, "none");
+  }
+
+  async function saveInitialLayout(name, snapshot, existing = null) {
     if (!name || name !== safeFileName(name)) {
       throw new OneDriveError("invalid-name", "OneDriveに保存できる名前を入力してください。");
     }
-    const folder = await ensureFolderPath(layoutFolder);
-    const filename = encodeURIComponent(name + layoutExtension);
-    const result = await graphRequest(
-      `/me/drive/items/${encodeURIComponent(folder.id)}:/${filename}:/content?@microsoft.graph.conflictBehavior=fail`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify({ format: "zeroone-canvas-layout", version: 1, snapshot })
+    const headers = { "Content-Type": "application/json; charset=utf-8" };
+    let path;
+    if (existing) {
+      await checkInitialLayout(existing);
+      headers["If-Match"] = existing.eTag;
+      path = `/me/drive/items/${encodeURIComponent(existing.id)}/content`;
+    } else {
+      const folder = await ensureFolderPath(layoutFolder);
+      const filename = encodeURIComponent(name + layoutExtension);
+      path = `/me/drive/items/${encodeURIComponent(folder.id)}:/${filename}:/content?@microsoft.graph.conflictBehavior=fail`;
+    }
+    const result = await graphRequest(path, {
+      method: "PUT", headers,
+      body: JSON.stringify({ format: "zeroone-canvas-layout", version: 1, snapshot })
+    });
+    const saved = { id: result.id, name, eTag: result.eTag };
+    if (existing && name !== existing.name) {
+      // Graphのファイル本体の更新と名前の変更は別操作です。失敗時は更新済みの版で再試行できます。
+      try {
+        const renamed = await graphRequest(`/me/drive/items/${encodeURIComponent(result.id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", "If-Match": result.eTag },
+          body: JSON.stringify({ name: name + layoutExtension })
+        });
+        saved.eTag = renamed.eTag;
+      } catch (cause) {
+        const error = new OneDriveError("rename-failed", "配置は保存しましたが、名前を変更できませんでした。" + cause.message, cause);
+        error.savedLayout = { ...saved, name: existing.name };
+        throw error;
       }
-    );
-    return { id: result.id, name };
+    }
+    return saved;
   }
 
   async function loadInitialLayout(id) {
@@ -534,6 +580,7 @@ window.OneDriveStorage = (() => {
     listInitialLayouts,
     loadInitialLayout,
     saveInitialLayout,
+    deleteInitialLayout,
     saveFolderSettings,
     loadFolderSettings,
     backupAll,

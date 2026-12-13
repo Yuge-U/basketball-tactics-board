@@ -3174,7 +3174,7 @@ body.editing-layout #layoutEditor {
   justify-content: center;
   gap: 6px;
 }
-#layoutEditor strong { margin-right: auto; font-size: 15px; }
+#layoutEditor strong { margin-right: auto; font-size: 15px; max-width: 100%; overflow-wrap: anywhere; }
 #layoutEditor .button { font-size: 14px; padding: 7px 10px; }
 @media (max-width: 650px) {
   #layoutEditor strong { width: 100%; text-align: center; }
@@ -3214,3 +3214,15 @@ body.editing-layout #layoutEditor {
 #addLayoutButton { border-style: dashed; color: var(--primary); }
 .layout-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .layout-buttons .button { padding: 8px 4px; }
+#layoutActions { margin-top: 0; }
+#deleteLayoutMessage { color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
+#layoutStatus, #layoutNameStatus { overflow-wrap: anywhere; }
+#confirmDeleteLayoutButton { color: #fff; background: var(--danger); border-color: var(--danger); }
+#refreshLayoutsButton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--primary);
+}

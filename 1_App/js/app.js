@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v61";
+const APP_VERSION = "v62";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -5797,51 +5797,177 @@ function appendLayoutChoice(id, title, selected) {
   layoutList.appendChild(label);
 }
 
-// 一覧を開くたびに同じOneDriveアカウントの最新の登録名を取得します。
-async function resetBoard(saved = null) {
-  if (layoutDraft || layoutDialog.open) return;
-  if (playSaveInProgress || activeVideoRecorder) return showToast("保存・録画が終わってから初期化してください");
-  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
-  const request = ++layoutRequest;
-  layoutList.replaceChildren();
-  appendLayoutChoice("", `${standardLayoutName}（ハーフ・攻撃5人）`, !saved);
-  if (saved) appendLayoutChoice(saved.id, saved.name, true);
-  applyLayoutButton.disabled = false;
+// アカウント別に一覧と開いた配置を保持します。通常の作戦とは別のキーを使います。
+const refreshLayoutsButton = document.getElementById("refreshLayoutsButton");
+const editLayoutButton = document.getElementById("editLayoutButton");
+const deleteLayoutButton = document.getElementById("deleteLayoutButton");
+const deleteLayoutDialog = document.getElementById("deleteLayoutDialog");
+const confirmDeleteLayoutButton = document.getElementById("confirmDeleteLayoutButton");
+const cancelDeleteLayoutButton = document.getElementById("cancelDeleteLayoutButton");
+let layoutCache = null;
+let deletingLayout = null;
+
+function layoutAccountKey() {
   const storage = window.OneDriveStorage;
-  addLayoutButton.disabled = !storage?.isConnected();
-  layoutDialog.showModal();
-  if (addLayoutButton.disabled) {
-    layoutMessage(layoutStatus, "配置の追加・読み込みには、雲アイコンからOneDriveに接続してください。");
-    return;
+  if (!storage?.isConnected()) return "";
+  const status = storage.status();
+  const account = status.accountId || status.username?.toLowerCase();
+  return account ? `canvas-layouts:${account}` : "";
+}
+
+function currentLayoutCache() {
+  const key = layoutAccountKey();
+  if (layoutCache?.key !== key) {
+    layoutCache = key ? { key, items: null, pending: null } : null;
   }
-  layoutMessage(layoutStatus, saved ? `「${saved.name}」をOneDriveに保存しました。` : "OneDriveから読み込み中…");
+  return layoutCache;
+}
+
+async function readLayoutCache(key) {
+  const db = await openLibraryCacheDatabase();
   try {
-    const layouts = await storage.listInitialLayouts();
-    if (request !== layoutRequest || !layoutDialog.open) return;
-    for (const item of layouts) {
-      if (item.id !== saved?.id) appendLayoutChoice(item.id, item.name, false);
-    }
-    if (!saved) layoutMessage(layoutStatus, "「追加する」で現在のSTEPをもとに初期配置を作れます。");
-  } catch {
-    if (request === layoutRequest) layoutMessage(layoutStatus, saved ? "保存しました。他の配置は再度開くと読み込めます。" : "OneDriveの一覧を取得できませんでした。閉じて再度お試しください。", true);
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(LIBRARY_CACHE_STORE_NAME).objectStore(LIBRARY_CACHE_STORE_NAME).get(key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
   }
 }
 
+async function storeLayouts(cache, items) {
+  cache.items = items;
+  try {
+    const db = await openLibraryCacheDatabase();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(LIBRARY_CACHE_STORE_NAME, "readwrite");
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+        tx.objectStore(LIBRARY_CACHE_STORE_NAME).put(cache.items, cache.key);
+      });
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    // 端末の保存容量が足りない場合も、今回開いた一覧はメモリ上で利用できます。
+    console.warn("初期配置の端末キャッシュを保存できませんでした。", error);
+  }
+}
+
+async function loadLayouts(cache, refresh) {
+  if (cache.pending) return cache.pending;
+  if (!refresh && cache.items) return cache.items;
+  cache.pending = (async () => {
+    if (!refresh) {
+      const stored = await readLayoutCache(cache.key).catch(() => null);
+      if (Array.isArray(stored)) return (cache.items = stored);
+    }
+    if (cache !== currentLayoutCache()) return [];
+    const items = await window.OneDriveStorage.listInitialLayouts();
+    if (cache !== currentLayoutCache()) return [];
+    // 更新時は変更のない配置本体だけを再利用します。
+    for (const item of items) {
+      const previous = cache.items?.find(old => old.id === item.id);
+      if (item.eTag && item.eTag === previous?.eTag && previous.snapshot) item.snapshot = previous.snapshot;
+    }
+    await storeLayouts(cache, items);
+    return items;
+  })();
+  try {
+    return await cache.pending;
+  } finally {
+    cache.pending = null;
+  }
+}
+
+function selectedLayout() {
+  const id = layoutList.querySelector(":checked")?.value;
+  return id ? currentLayoutCache()?.items?.find(item => item.id === id) : null;
+}
+
+function syncLayoutActions(busy = false) {
+  const connected = Boolean(currentLayoutCache());
+  for (const radio of layoutList.querySelectorAll("input")) radio.disabled = busy;
+  refreshLayoutsButton.disabled = addLayoutButton.disabled = busy || !connected;
+  applyLayoutButton.disabled = busy;
+  editLayoutButton.disabled = deleteLayoutButton.disabled = busy;
+  document.getElementById("layoutActions").hidden = !selectedLayout();
+}
+
+function renderLayouts(selectedId = "") {
+  const items = currentLayoutCache()?.items || [];
+  layoutList.replaceChildren();
+  appendLayoutChoice("", `${standardLayoutName}（ハーフ・攻撃5人）`, !items.some(item => item.id === selectedId));
+  for (const item of items) appendLayoutChoice(item.id, item.name, item.id === selectedId);
+  syncLayoutActions();
+  if (selectedId) layoutList.querySelector(":checked")?.scrollIntoView({ block: "nearest" });
+}
+
+async function showLayouts(refresh = false, selectedId = "", message = "") {
+  const request = ++layoutRequest;
+  const cache = currentLayoutCache();
+  renderLayouts(selectedId);
+  if (!cache) {
+    layoutMessage(layoutStatus, "登録済みの配置を使うには、雲アイコンからOneDriveに接続してください。");
+    return;
+  }
+  const loading = refresh || !cache.items;
+  if (loading) {
+    syncLayoutActions(true);
+    layoutMessage(layoutStatus, refresh ? "OneDriveから更新中…" : "初期配置を読み込み中…");
+  }
+  try {
+    await loadLayouts(cache, refresh);
+    if (request !== layoutRequest || !layoutDialog.open || cache !== currentLayoutCache()) return;
+    if (loading) renderLayouts(selectedId);
+    layoutMessage(layoutStatus, message || (refresh ? "OneDriveの最新の一覧に更新しました。" : "他の端末で変更した配置は、右上の更新ボタンで反映できます。"));
+  } catch {
+    if (request !== layoutRequest || !layoutDialog.open) return;
+    syncLayoutActions();
+    layoutMessage(layoutStatus, "一覧を更新できませんでした。接続を確認し、右上の更新ボタンで再度お試しください。", true);
+  }
+}
+
+function resetBoard(saved = null) {
+  if (layoutDraft || layoutDialog.open) return;
+  if (playSaveInProgress || activeVideoRecorder) return showToast("保存・録画が終わってから初期化してください");
+  if (playbackTimer || framePlayback || playbackVisual) stopPlayback(false);
+  layoutDialog.showModal();
+  showLayouts(false, saved?.id, saved ? `「${saved.name}」をOneDriveに保存しました。` : "");
+}
+
+layoutList.addEventListener("change", () => {
+  syncLayoutActions();
+  layoutMessage(layoutStatus, selectedLayout() ? "選んだ初期配置を編集・削除できます。" : "標準配置は編集・削除できません。");
+});
+refreshLayoutsButton.addEventListener("click", () => showLayouts(true, selectedLayout()?.id));
 document.getElementById("closeLayoutButton").addEventListener("click", () => layoutDialog.close());
-document.getElementById("layoutForm").addEventListener("submit", async event => {
-  event.preventDefault();
+
+async function openSelectedLayout(editing) {
   if (applyLayoutButton.disabled) return;
   const request = ++layoutRequest;
-  const choice = layoutList.querySelector(":checked");
-  const name = choice.parentElement.textContent;
-  applyLayoutButton.disabled = addLayoutButton.disabled = true;
-  layoutMessage(layoutStatus, "初期配置を読み込み中…");
+  const cache = currentLayoutCache();
+  const item = selectedLayout();
+  if (!item && (editing || layoutList.querySelector(":checked")?.value)) return;
+  syncLayoutActions(true);
   try {
-    const source = choice.value ? await window.OneDriveStorage.loadInitialLayout(choice.value) : null;
-    if (request !== layoutRequest || !layoutDialog.open) return;
+    if (item && !item.snapshot) {
+      layoutMessage(layoutStatus, "初期配置を読み込み中…");
+      const snapshot = await window.OneDriveStorage.loadInitialLayout(item.id);
+      if (cache !== currentLayoutCache() || request !== layoutRequest) return;
+      item.snapshot = layoutSnapshot(snapshot);
+      await storeLayouts(cache, cache.items);
+    }
+    if (request !== layoutRequest || !layoutDialog.open || cache !== currentLayoutCache()) return;
+    if (editing) {
+      beginLayoutEdit(item);
+      return;
+    }
     const before = createSnapshot();
     try {
-      applyLayout(source);
+      applyLayout(item?.snapshot);
     } catch (error) {
       applySnapshot(before);
       resizeCanvas();
@@ -5849,27 +5975,76 @@ document.getElementById("layoutForm").addEventListener("submit", async event => 
     }
     pushUndo(before);
     layoutDialog.close();
-    showToast(`「${name}」で初期化しました`);
+    showToast(`「${item?.name || standardLayoutName}」で初期化しました`);
   } catch {
     if (request !== layoutRequest) return;
-    layoutMessage(layoutStatus, "初期配置を読み込めませんでした。元の作戦はそのままです。", true);
-    applyLayoutButton.disabled = false;
-    addLayoutButton.disabled = !window.OneDriveStorage?.isConnected();
+    layoutMessage(layoutStatus, "初期配置を読み込めませんでした。元の作戦はそのままです。右上の更新ボタンで一覧を更新してください。", true);
+    syncLayoutActions();
   }
-});
+}
 
-// 登録中の自動保存・取り消し履歴を元の作戦と分けます。
-addLayoutButton.addEventListener("click", () => {
-  if (layoutDraft || !window.OneDriveStorage?.isConnected()) return;
-  layoutDialog.close();
+document.getElementById("layoutForm").addEventListener("submit", event => {
+  event.preventDefault();
+  openSelectedLayout(false);
+});
+editLayoutButton.addEventListener("click", () => openSelectedLayout(true));
+addLayoutButton.addEventListener("click", () => beginLayoutEdit());
+
+// 編集中の変更は元の作戦と保存済みの配置のどちらにも直接書き込みません。
+function beginLayoutEdit(existing = null) {
+  const cache = currentLayoutCache();
+  if (layoutDraft || !cache) return;
   const original = createSnapshot();
-  layoutDraft = { original, undoStack, redoStack, tool: state.activeTool, account: window.OneDriveStorage.status().username };
+  layoutDraft = { original, undoStack, redoStack, tool: state.activeTool, cache, existing };
   undoStack = [];
   redoStack = [];
-  layoutName.value = "";
+  layoutName.value = existing?.name || "";
+  document.getElementById("layoutEditorTitle").textContent = existing ? `「${existing.name}」を編集中` : "初期配置を作成中";
+  document.getElementById("nameLayoutButton").textContent = existing ? "変更を保存" : "名前を付けて保存";
+  document.getElementById("layoutNameTitle").textContent = existing ? "初期配置を更新" : "初期配置を保存";
+  document.getElementById("saveLayoutButton").textContent = existing ? "上書き保存" : "保存する";
   document.body.classList.add("editing-layout");
-  applyLayout(original);
+  try {
+    applyLayout(existing?.snapshot || original);
+  } catch (error) {
+    finishLayoutEdit();
+    throw error;
+  }
+  layoutDialog.close();
   canvasHint.classList.add("hidden");
+}
+
+deleteLayoutButton.addEventListener("click", () => {
+  const item = selectedLayout();
+  if (!item) return;
+  deletingLayout = { item, cache: currentLayoutCache() };
+  document.getElementById("deleteLayoutMessage").textContent = `「${item.name}」をOneDriveから削除しますか？`;
+  layoutMessage(document.getElementById("deleteLayoutStatus"), "");
+  deleteLayoutDialog.showModal();
+});
+cancelDeleteLayoutButton.addEventListener("click", () => deleteLayoutDialog.close());
+deleteLayoutDialog.addEventListener("cancel", event => {
+  if (confirmDeleteLayoutButton.disabled) event.preventDefault();
+});
+confirmDeleteLayoutButton.addEventListener("click", async () => {
+  if (!deletingLayout || confirmDeleteLayoutButton.disabled) return;
+  const { item, cache } = deletingLayout;
+  const status = document.getElementById("deleteLayoutStatus");
+  confirmDeleteLayoutButton.disabled = cancelDeleteLayoutButton.disabled = true;
+  layoutMessage(status, "削除中…");
+  try {
+    if (cache !== currentLayoutCache()) throw new Error("OneDriveの接続またはアカウントを確認してください。");
+    await window.OneDriveStorage.deleteInitialLayout(item);
+    await storeLayouts(cache, cache.items.filter(row => row.id !== item.id));
+    deleteLayoutDialog.close();
+    deletingLayout = null;
+    renderLayouts();
+    layoutMessage(layoutStatus, `「${item.name}」を削除しました。`);
+  } catch (error) {
+    layoutMessage(status, error.message || "削除できませんでした。", true);
+  } finally {
+    confirmDeleteLayoutButton.disabled = cancelDeleteLayoutButton.disabled = false;
+  }
 });
 
 function finishLayoutEdit() {
@@ -5915,19 +6090,29 @@ document.getElementById("layoutNameForm").addEventListener("submit", async event
   controls.forEach(control => { control.disabled = true; });
   layoutMessage(layoutNameStatus, "OneDriveに保存中…");
   try {
-    if (!storage.isConnected() || storage.status().username !== layoutDraft.account) {
+    const { cache, existing } = layoutDraft;
+    if (cache !== currentLayoutCache()) {
       throw new Error("OneDriveの接続またはアカウントを確認してください。");
     }
     const entries = await storage.listInitialLayouts();
-    if (entries.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+    if (entries.some(item => item.id !== existing?.id && item.name.toLowerCase() === name.toLowerCase())) {
       throw new Error("同じ名前が登録されています。別の名前を入力してください。");
     }
     await syncVideosToOneDrive(storage.layoutFolder, name);
-    const saved = await storage.saveInitialLayout(name, layoutSnapshot(createSnapshot()));
+    const snapshot = layoutSnapshot(createSnapshot());
+    if (cache !== currentLayoutCache()) throw new Error("OneDriveのアカウントが変更されました。");
+    const saved = await storage.saveInitialLayout(name, snapshot, existing);
+    await storeLayouts(cache, [{ ...saved, snapshot }, ...(cache.items || entries).filter(item => item.id !== saved.id)]);
     layoutNameDialog.close();
     finishLayoutEdit();
     resetBoard(saved);
   } catch (error) {
+    if (error.savedLayout && layoutDraft) {
+      const { cache } = layoutDraft;
+      const updated = { ...error.savedLayout, snapshot: layoutSnapshot(createSnapshot()) };
+      layoutDraft.existing = updated;
+      await storeLayouts(cache, cache.items.map(item => item.id === updated.id ? updated : item));
+    }
     layoutMessage(layoutNameStatus, error.message || "保存に失敗しました。編集内容はそのままです。", true);
   } finally {
     layoutSaving = false;
@@ -6247,6 +6432,11 @@ const connectionUi = window.ZeroOneConnection.create({
 
 // OneDriveの接続状態を画面へ反映します。
 function updateOneDriveInterface(nextStatus = window.OneDriveStorage?.status?.() || {}) {
+  if ((layoutCache || layoutDialog.open) && (layoutCache?.key || "") !== layoutAccountKey()) {
+    layoutCache = null;
+    if (deleteLayoutDialog.open) deleteLayoutDialog.close();
+    if (layoutDialog.open) showLayouts();
+  }
   connectionUi.update({ ...nextStatus, sync: navigator.onLine ? connectionSync : { state: 'offline', title: 'オフラインです。通信が戻ってから同期してください。' }, busy: connectionSync.state === 'busy', syncDisabled: !navigator.onLine, account: Boolean(nextStatus.username || nextStatus.account),
     state: !nextStatus.configured ? 'error' : nextStatus.state || 'checking',
     detail: !nextStatus.configured ? 'アプリの接続設定を確認してください。' : nextStatus.detail });

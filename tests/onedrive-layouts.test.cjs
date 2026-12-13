@@ -69,3 +69,59 @@ test("layout files are shared across devices, cannot overwrite a name and stay o
   layout = { format: "invalid" };
   await assert.rejects(second.loadInitialLayout(saved.id), { code: "invalid-layout" });
 });
+
+test("edit, rename and delete only the selected layout with matching OneDrive versions", async () => {
+  let row = { id: "layout", name: "守備.canvas-layout", file: {}, eTag: '"v1"' };
+  const other = { id: "play", name: "作戦.json", file: {}, eTag: '"v1"' };
+  const writes = [];
+  let failRename = false, conflict = false;
+  const fetch = async (url, options) => {
+    const route = new URL(url).pathname.replace("/v1.0/me/drive/", "");
+    if (route === "special/approot") return Response.json({ id: "root" });
+    if (route === "items/root/children") return Response.json({ value: [{ id: "folder", name: "_canvas-layouts", folder: {} }] });
+    if (route === "items/folder/children") return Response.json({ value: [other, row].filter(Boolean) });
+    assert.equal(options.headers.get("If-Match"), row.eTag);
+    assert.equal(route, options.method === "PUT" ? "items/layout/content" : "items/layout");
+    writes.push(options.method);
+    if (conflict) return Response.json({}, { status: 412 });
+    if (options.method === "DELETE") {
+      row = null;
+      return new Response(null, { status: 204 });
+    }
+    if (options.method === "PATCH") {
+      if (failRename) return Response.json({ error: { code: "nameAlreadyExists" } }, { status: 409 });
+      row.name = JSON.parse(options.body).name;
+    } else {
+      assert.equal(options.method, "PUT");
+      assert.equal(JSON.parse(options.body).snapshot.steps[0].id, "edited");
+    }
+    row.eTag = '"v' + (writes.length + 1) + '"';
+    return Response.json(row);
+  };
+  const one = await device(fetch);
+  const two = await device(fetch);
+  const [initial] = await one.listInitialLayouts();
+  const snapshot = { steps: [{ id: "edited" }] };
+  const edited = await one.saveInitialLayout(initial.name, snapshot, initial);
+  assert.equal(edited.eTag, '"v2"');
+  await assert.rejects(two.saveInitialLayout("変更", snapshot, initial), { code: "layout-changed" });
+  await assert.rejects(two.deleteInitialLayout(initial), { code: "layout-changed" });
+  await assert.rejects(one.deleteInitialLayout(other), { code: "layout-changed" });
+  assert.deepEqual(writes, ["PUT"]);
+  failRename = true;
+  let partial;
+  await assert.rejects(one.saveInitialLayout("攻撃", snapshot, edited), error => {
+    partial = error.savedLayout;
+    return error.code === "rename-failed" && partial.name === initial.name && partial.eTag === row.eTag;
+  });
+  failRename = false;
+  const renamed = await one.saveInitialLayout("攻撃", snapshot, partial);
+  assert.equal(row.name, "攻撃.canvas-layout");
+  assert.equal(renamed.eTag, row.eTag);
+  conflict = true;
+  await assert.rejects(two.deleteInitialLayout(renamed), { code: "layout-changed" });
+  conflict = false;
+  await one.deleteInitialLayout(renamed);
+  assert.equal((await two.listInitialLayouts()).length, 0);
+  assert.deepEqual(writes, ["PUT", "PUT", "PATCH", "PUT", "PATCH", "DELETE", "DELETE"]);
+});
