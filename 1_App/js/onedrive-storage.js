@@ -460,6 +460,15 @@ window.OneDriveStorage = (() => {
     return `${safePlayName}__video-${assetKey}.${mediaExtension(media)}`;
   }
 
+  // 録画は作戦の添付素材とは分けて保存し、既存の同名動画は上書きしません。
+  async function saveRecording(folder, file) {
+    const target = await ensureFolderPath(folder);
+    return graphRequest(
+      `/me/drive/items/${encodeURIComponent(target.id)}:/${encodeURIComponent(file.name)}:/content?@microsoft.graph.conflictBehavior=fail`,
+      { method: "PUT", headers: { "Content-Type": file.type }, body: file }
+    );
+  }
+
   async function saveMedia(folder, playName, media, blob) {
     if (!(blob instanceof Blob)) {
       throw new OneDriveError("missing-media", "アップロードする動画データが見つかりません。");
@@ -584,6 +593,7 @@ window.OneDriveStorage = (() => {
     saveFolderSettings,
     loadFolderSettings,
     backupAll,
+    saveRecording,
     saveMedia,
     loadMedia,
     list,

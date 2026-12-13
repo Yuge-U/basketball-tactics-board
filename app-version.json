@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "app": "CANVAS",
-  "buildId": "88e381382c5620ab3300a549bc5bb89938beebd3cd7e17a26893548efe54572b",
+  "buildId": "7f558bb48d6c41ee08ef343565dbd33b8dd699f94d7a8458dd1d58c14e9c9bb6",
   "files": [
     {
       "path": "1_App/css/styles.css",
-      "sha256": "c572d6e68cc93108ff83ae7a5945cd3547ee58451add363e81203fe0907c8cf5"
+      "sha256": "a7b6ab4c7560acb1f1888c5d4ec570e093622be76ee7b166df13144c0124f632"
     },
     {
       "path": "1_App/img/zeroone_icon.png",
@@ -17,7 +17,7 @@
     },
     {
       "path": "1_App/js/app.js",
-      "sha256": "1e8b62e551232c8aa9497605121b944fd1f9baa16614abaa36fca817176195f7"
+      "sha256": "f7ea21f3e0207da5ad19419486b5a21348bde198310680039cc9bf9b79a7b569"
     },
     {
       "path": "1_App/js/folder-access.js",
@@ -29,7 +29,7 @@
     },
     {
       "path": "1_App/js/onedrive-storage.js",
-      "sha256": "62d37d456ca7b9d7eb7b3e8fc6e8ebfed58d9b2115863f9976a8886c965bce2f"
+      "sha256": "5e83dfe6642d2d82683d4782c5d41aac8bb0e7bd01550a71d6a472b782c25ba8"
     },
     {
       "path": "1_App/js/vendor/msal-browser.min.js",
@@ -41,7 +41,7 @@
     },
     {
       "path": "Basketball_Tactics_Board.html",
-      "sha256": "1be4043660081fb29000db64d1a19ab0400fc154b33cd0f4b69523571d778667"
+      "sha256": "ee6a8795c35fd1d9577818292725a0cc7a70cdebd14d7d57b3408b661f2e496e"
     },
     {
       "path": "apple-touch-zero-one-180-20261007m.png",
@@ -57,7 +57,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "644e356d46b7c06d21f6a0f24f0bb679434a512fbe35d05f8c5b39b1c1ee1c0a"
+      "sha256": "d9aceef3970f3c9c5b2f0177efa1177bf2d915e98582f481d2bcfda173a62de7"
     },
     {
       "path": "manifest.webmanifest",
@@ -69,7 +69,7 @@
     },
     {
       "path": "service-worker.js",
-      "sha256": "8a8879df9fecd17a557c2c52f48ff896f95163aef6c9af6e8843ce959f4bd6b4"
+      "sha256": "081ee20e7710d577dbc5c1e48c32c4246c06e4a178bb18b05bb02b56876580dd"
     },
     {
       "path": "zero-one-connection.css",

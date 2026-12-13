@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v62";
+const APP_VERSION = "v63";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -5807,11 +5807,15 @@ const cancelDeleteLayoutButton = document.getElementById("cancelDeleteLayoutButt
 let layoutCache = null;
 let deletingLayout = null;
 
-function layoutAccountKey() {
+function oneDriveAccountKey() {
   const storage = window.OneDriveStorage;
   if (!storage?.isConnected()) return "";
   const status = storage.status();
-  const account = status.accountId || status.username?.toLowerCase();
+  return status.accountId || status.username?.toLowerCase() || "";
+}
+
+function layoutAccountKey() {
+  const account = oneDriveAccountKey();
   return account ? `canvas-layouts:${account}` : "";
 }
 
@@ -6173,27 +6177,131 @@ function setVideoRecordingState(recording) {
   exportVideoButton.title = hint;
 }
 
-// Blobを端末へ動画ファイルとして保存します。
-function downloadRecordedVideo(blob, extension) {
-  // 一時URLを作ります。
-  const url = URL.createObjectURL(blob);
-  // ダウンロード用リンクを作ります。
+// スマートフォンでは、OSの保存画面を開く前に保存先を全画面で選べるようにします。
+const recordingDialog = document.getElementById("recordingDialog");
+const recordingName = document.getElementById("recordingName");
+const recordingStatus = document.getElementById("recordingStatus");
+const saveRecording = document.getElementById("saveRecording");
+const closeRecording = document.getElementById("closeRecording");
+let pendingRecording = null;
+
+function downloadRecordedVideo(file) {
+  const url = URL.createObjectURL(file);
   const link = document.createElement("a");
-  // 最新の作戦名をファイル名へ反映します。
-  const safeName = (playNameInput.value.trim() || state.playName || "basketball-play").replace(/[\\/:*?"<>|]/g, "_");
-  // ファイル名を設定します。
-  link.download = `${safeName}-playback.${extension}`;
-  // 動画データをリンクへ設定します。
+  link.download = file.name;
   link.href = url;
-  // iPhone・iPadでもリンクを認識しやすいよう画面内へ一時追加します。
   document.body.appendChild(link);
-  // 保存を開始します。
   link.click();
-  // 一時リンクを削除します。
   link.remove();
-  // 保存開始後に一時URLを解放します。
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+function updateRecordingAction() {
+  const target = recordingDialog.querySelector("input:checked");
+  saveRecording.textContent = target.value === "share" ? "共有メニューを開く"
+    : target.value === "download" ? "ダウンロード" : "OneDriveに保存";
+  layoutMessage(recordingStatus, "");
+}
+
+function presentRecording(blob, extension, completed) {
+  const playName = playNameInput.value.trim() || state.playName || "basketball-play";
+  const name = playName.replace(/[\\/:*?"<>|]/g, "_").slice(0, 111) + "-playback";
+  const file = new File([blob], name + "." + extension, { type: "video/" + extension });
+  if (!window.matchMedia("(max-width: 600px), (max-height: 600px) and (pointer: coarse)").matches) {
+    downloadRecordedVideo(file);
+    showToast((completed ? "動画" : "停止位置までの動画") + "（" + extension.toUpperCase() + "）を書き出しました");
+    return;
+  }
+
+  const storage = window.OneDriveStorage;
+  const account = oneDriveAccountKey();
+  pendingRecording = { file, extension, account, busy: false };
+  document.getElementById("recordingTitle").textContent = completed ? "録画した動画を保存" : "停止位置までの動画を保存";
+  recordingName.value = name;
+  document.getElementById("recordingExtension").textContent = "." + extension;
+  const share = document.getElementById("recordingShareOption");
+  share.hidden = !navigator.share || !navigator.canShare?.({ files: [file] });
+  recordingDialog.querySelector(share.hidden ? '[value="download"]' : '[value="share"]').checked = true;
+
+  const folders = document.getElementById("recordingFolders");
+  folders.replaceChildren();
+  if (account && storage.saveRecording) {
+    const paths = normalizeSaveFolderList([playFolderInput.value, ...saveFolders]);
+    for (const path of paths) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "recordingTarget";
+      radio.value = "folder";
+      radio.dataset.folder = path;
+      label.append(radio, document.createTextNode(displaySaveFolderPath(path)));
+      folders.appendChild(label);
+    }
+    if (!paths.length) folders.textContent = "登録済みのフォルダがありません。";
+  } else {
+    folders.textContent = "OneDriveに接続してから録画すると、ここで保存先を選べます。";
+  }
+  updateRecordingAction();
+  recordingDialog.showModal();
+  recordingDialog.querySelector(".recording-content").scrollTop = 0;
+}
+
+recordingDialog.addEventListener("change", event => {
+  if (event.target.name === "recordingTarget") updateRecordingAction();
+});
+recordingName.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) recordingName.blur();
+});
+closeRecording.addEventListener("click", () => recordingDialog.close());
+recordingDialog.addEventListener("cancel", event => {
+  if (pendingRecording?.busy) event.preventDefault();
+});
+recordingDialog.addEventListener("close", () => {
+  if (!recordingDialog.open) pendingRecording = null;
+});
+
+saveRecording.addEventListener("click", async () => {
+  const recording = pendingRecording;
+  if (!recording || recording.busy) return;
+  const name = recordingName.value.trim();
+  if (!name || /[\\/:*?"<>|]|\.$/.test(name)) {
+    layoutMessage(recordingStatus, "ファイル名を確認してください。記号や末尾のピリオドは使えません。", true);
+    recordingName.focus();
+    return;
+  }
+  const target = recordingDialog.querySelector("input:checked");
+  const file = new File([recording.file], name + "." + recording.extension, { type: recording.file.type });
+  const controls = recordingDialog.querySelectorAll("input, button");
+  recording.busy = true;
+  controls.forEach(control => { control.disabled = true; });
+  layoutMessage(recordingStatus, "");
+  try {
+    if (target.value === "share") {
+      // iOSの共有にはボタン操作と同じタイミングでFileを渡します。
+      await navigator.share({ files: [file] });
+    } else if (target.value === "folder") {
+      if (!recording.account || recording.account !== oneDriveAccountKey()) {
+        throw new Error("OneDriveの接続が変わりました。端末に保存してください。");
+      }
+      layoutMessage(recordingStatus, "OneDriveに保存中…");
+      await window.OneDriveStorage.saveRecording(target.dataset.folder, file);
+      showToast("動画をOneDriveに保存しました");
+    } else {
+      downloadRecordedVideo(file);
+      layoutMessage(recordingStatus, "ダウンロードを開始しました。保存を確認してから閉じてください。");
+      return;
+    }
+    recordingDialog.close();
+  } catch (error) {
+    const message = error.name === "AbortError" ? "キャンセルしました。保存先を選び直せます。"
+      : target.value === "share" ? "共有できませんでした。ダウンロードをお試しください。"
+      : error.message || "動画を保存できませんでした。";
+    layoutMessage(recordingStatus, message, error.name !== "AbortError");
+  } finally {
+    recording.busy = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+});
 
 // 全STEPの連続再生をCanvasから録画して動画へ保存します。
 async function exportPlaybackVideoForUpdateGuard() {
@@ -6270,11 +6378,8 @@ async function exportPlaybackVideoForUpdateGuard() {
     }
     // 実際に出力された形式から拡張子を決めます。
     const actualMimeType = recorder.mimeType || chunks[0].type || format.mimeType || "video/webm";
-    const extension = actualMimeType.includes("mp4") ? "mp4" : format.extension;
-    // 動画Blobを作成して保存します。
-    downloadRecordedVideo(new Blob(chunks, { type: actualMimeType }), extension);
-    // 完了状態に応じた結果を通知します。
-    showToast(completed ? `動画（${extension.toUpperCase()}）を書き出しました` : `停止位置までの動画（${extension.toUpperCase()}）を書き出しました`);
+    const extension = actualMimeType.includes("mp4") ? "mp4" : actualMimeType.includes("webm") ? "webm" : format.extension;
+    presentRecording(new Blob(chunks, { type: actualMimeType }), extension, completed);
   } catch (error) {
     // 再生中なら安全に停止します。
     if (playbackTimer) {

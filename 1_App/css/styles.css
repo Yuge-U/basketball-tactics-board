@@ -3226,3 +3226,72 @@ body.editing-layout #layoutEditor {
   padding: 0;
   color: var(--primary);
 }
+
+/* 録画後は端末の表示領域全体を使い、スクロール中も保存操作を表示します。 */
+#recordingDialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+#recordingDialog[open] { display: flex; flex-direction: column; }
+#recordingDialog .dialog-header { padding: 8px 16px; gap: 8px; }
+#recordingDialog h2 { font-size: 19px; }
+#recordingDialog .button { min-height: 46px; flex-shrink: 0; }
+.recording-content {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+}
+.recording-content > label, .recording-content h3 { font-size: 15px; font-weight: 700; }
+.recording-content h3 { margin: 18px 0 8px; }
+.recording-filename { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); }
+#recordingName {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+}
+.recording-content [role="radiogroup"] label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.recording-content label:has(:checked) { border-color: var(--primary); background: #eff6ff; color: var(--primary); }
+.recording-content input[type="radio"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.recording-content small { display: block; margin-top: 4px; font-size: 14px; line-height: 1.45; font-weight: 400; color: #475569; }
+#recordingDialog footer { border-top: 1px solid #e2e8f0; padding: 10px 16px; }
+#saveRecording { width: 100%; font-size: 17px; }
+#recordingStatus { margin: 0 0 8px; font-size: 14px; overflow-wrap: anywhere; }
+#recordingStatus:empty { display: none; }
+#recordingStatus.error { color: var(--danger); }
+@media (max-height: 480px) {
+  #recordingDialog .dialog-header, #recordingDialog footer { padding-block: 4px; }
+  .recording-content { padding-block: 8px; }
+}
+@media (min-width: 640px) and (max-height: 600px) {
+  #recordingFolders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+}
