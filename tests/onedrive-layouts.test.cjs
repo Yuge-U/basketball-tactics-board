@@ -125,3 +125,25 @@ test("edit, rename and delete only the selected layout with matching OneDrive ve
   assert.equal((await two.listInitialLayouts()).length, 0);
   assert.deepEqual(writes, ["PUT", "PUT", "PATCH", "PUT", "PATCH", "DELETE", "DELETE"]);
 });
+
+test("recorded video is uploaded to the chosen folder without replacing an existing file", async () => {
+  const file = new File(["recording"], "守備の練習.mp4", { type: "video/mp4" });
+  let uploaded = false;
+  const storage = await device(async (url, options) => {
+    const { pathname, searchParams } = new URL(url);
+    const route = decodeURIComponent(pathname).replace("/v1.0/me/drive/", "");
+    if (route === "special/approot") return Response.json({ id: "root" });
+    if (route === "items/root/children") return Response.json({ value: [{ id: "age", name: "U12", folder: {} }] });
+    if (route === "items/age/children") return Response.json({ value: [{ id: "target", name: "Defense", folder: {} }] });
+    assert.equal(route, "items/target:/守備の練習.mp4:/content");
+    assert.equal(searchParams.get("@microsoft.graph.conflictBehavior"), "fail");
+    assert.equal(options.method, "PUT");
+    assert.equal(options.headers.get("Content-Type"), "video/mp4");
+    assert.equal(options.body, file);
+    if (uploaded) return Response.json({ error: { code: "nameAlreadyExists" } }, { status: 409 });
+    uploaded = true;
+    return Response.json({ id: "recording" });
+  });
+  await storage.saveRecording("U12/Defense", file);
+  await assert.rejects(storage.saveRecording("U12/Defense", file), { code: "name-conflict" });
+});

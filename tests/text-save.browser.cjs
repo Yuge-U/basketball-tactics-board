@@ -100,7 +100,7 @@ async function courtPoint(page, item) {
       console.log('BASELINE',label,JSON.stringify({nativePrompts:prompts,unchangedSizeAllocations:await page.evaluate(()=>canvasAllocations)}));
       continue;
     }
-    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v62');});
+    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v63');});
     if(config.name==='desktop')await page.screenshot({path:path.join(root,'reports','text-save',engine+'-text-entry.png')});
     const input=page.locator('#courtTextInput');
     await input.fill('スクリーン ');await input.pressSequentially('123');
@@ -214,6 +214,67 @@ async function courtPoint(page, item) {
     await page.evaluate(async p=>{const closed=new Promise(resolve=>courtTextDialog.addEventListener('close',resolve,{once:true}));const edit=()=>canvas.dispatchEvent(new MouseEvent('dblclick',{clientX:p.x,clientY:p.y,bubbles:true}));edit();courtTextDialog.close();edit();await closed;},racePoint);
     await input.fill('開き直した入力');await page.locator('#applyCourtTextButton').click();
     await check(label,'T19 delayed close does not discard a reopened text edit',async()=>{assert.equal(await page.evaluate(()=>getActiveStep().texts[0].text),'開き直した入力');assert.equal(await page.evaluate(()=>state.steps[0].texts[0].text),'スクリーン 123');});
+    if (touch) {
+     await check(label,'T28 phone recording destinations fill the viewport and keep the save button reachable',async()=>{
+      await page.evaluate(()=>{
+       saveFixture.connected=true;
+       Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>files[0].type==='video/mp4'});
+       Object.defineProperty(navigator,'share',{configurable:true,value:async({files})=>{
+        window.sharedName=files[0].name;
+        throw new DOMException('cancelled','AbortError');
+       }});
+       OneDriveStorage.saveRecording=async(folder,file)=>{
+        window.uploaded=[folder,file.name,file.type,await file.text()];
+        if(!window.retryUpload) throw new Error('保存エラー');
+       };
+       presentRecording(new Blob(['clip']),'mp4',true);
+      });
+      assert(await page.locator('#recordingDialog').isVisible());
+      assert.notEqual(await page.evaluate(()=>document.activeElement.id),'recordingName');
+      const fit=async()=>{
+       const bounds=await page.evaluate(()=>{
+        const dialog=recordingDialog.getBoundingClientRect(),button=saveRecording.getBoundingClientRect();
+        const list=recordingDialog.querySelector('.recording-content');
+        return [Math.abs(dialog.width-innerWidth)<1,Math.abs(dialog.height-innerHeight)<1,
+         button.bottom<=innerHeight,button.height>=44,list.scrollWidth<=list.clientWidth,list.clientHeight>=innerHeight*0.6];
+       });
+       assert(bounds.every(Boolean),JSON.stringify(bounds));
+      };
+      await fit();
+      await page.fill('#recordingName','守備の練習');
+      await page.click('#saveRecording');
+      await page.waitForFunction(()=>recordingStatus.textContent.includes('キャンセル'));
+      assert.equal(await page.evaluate(()=>sharedName),'守備の練習.mp4');
+      await page.setViewportSize({width:844,height:390});
+      await page.locator('#recordingFolders label').last().click();
+      await fit();
+      await page.setViewportSize({width:390,height:844});
+      await page.locator('#recordingFolders label').last().scrollIntoViewIfNeeded();
+      await fit();
+      await page.screenshot({path:path.join(root,'reports','text-save',engine+'-recording.png')});
+      await page.click('#saveRecording');
+      await page.waitForFunction(()=>recordingStatus.textContent.includes('保存エラー'));
+      const last=await page.locator('#recordingFolders input').last().getAttribute('data-folder');
+      assert.deepEqual(await page.evaluate(()=>uploaded),[last,'守備の練習.mp4','video/mp4','clip']);
+      await page.evaluate(()=>{window.retryUpload=true;});
+      await page.click('#saveRecording');
+      await page.locator('#recordingDialog').waitFor({state:'hidden'});
+     });
+     await check(label,'T29 phone recording download remains available without sharing or OneDrive',async()=>{
+      await page.evaluate(()=>{
+       saveFixture.connected=false;
+       Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false});
+       presentRecording(new Blob(['clip']),'webm',false);
+      });
+      assert(await page.locator('#recordingShareOption').isHidden());
+      assert.equal(await page.locator('#recordingFolders label').count(),0);
+      await page.fill('#recordingName','停止位置');
+      const [download]=await Promise.all([page.waitForEvent('download'),page.click('#saveRecording')]);
+      assert.equal(download.suggestedFilename(),'停止位置.webm');
+      assert.equal(fs.readFileSync(await download.path(),'utf8'),'clip');
+      await page.click('#closeRecording');
+     });
+    }
     await page.screenshot({path:path.join(root,'reports','text-save',label.replaceAll(' ','-')+'.png'),fullPage:true});
    } catch(e) {const diagnostics=await page.evaluate(()=>({active:document.activeElement?.id,fullscreen:document.fullscreenElement?.tagName,focus:isFocusMode,dialog:document.getElementById('courtTextDialog')?.open,composing:courtTextComposing,keys:textKeyEvents.slice(-6)})).catch(()=>null);errors.push({label,message:e.stack,diagnostics});console.error('FAIL',label,e.message,JSON.stringify(diagnostics));} finally {await context.close();}
   } } finally {await browser.close();}
