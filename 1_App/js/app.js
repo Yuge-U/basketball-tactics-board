@@ -177,8 +177,8 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
 const APP_VERSION = "v66";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
-// ネイティブ版の明示フラグまたは既存のiOS認証ブリッジでアプリ版を識別し、通常のWeb/PWA版とは分離します。
-const NATIVE_CANVAS_TERMS = window.ZeroOneAppStoreBuild === true || typeof window.ZeroOneNativeClient === "function";
+// CANVAS単独有料版だけがdocumentStartで注入する明示フラグを使用します。統合版の認証ブリッジでは有料版と判定しません。
+const NATIVE_CANVAS_TERMS = window.ZeroOneAppStoreBuild === true;
 // アプリ版のみ改定し、Web版の規約バージョンと既存同意は変更しません。
 const TERMS_VERSION = NATIVE_CANVAS_TERMS ? "1.1" : "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -189,11 +189,11 @@ const BACKUP_FORMAT = "basketball-tactics-board-backup";
 const BACKUP_FORMAT_VERSION = 1;
 const MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024;
 const GUIDE_PAGES = [
-  {
+  ...(!NATIVE_CANVAS_TERMS ? [{
     icon: "⌂",
     title: "ホーム画面へ追加",
     body: "このアプリは、ブラウザからホーム画面へ追加すると、通常のアプリのようにすぐ起動できます。\n\niPadやiPhoneでは、Safariの共有ボタンから「ホーム画面に追加」を選択してください。\n\nすでにホーム画面から起動している場合は、この手順は不要です。"
-  },
+  }] : []),
   {
     icon: "☁",
     title: "OneDriveへ接続",
