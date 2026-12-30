@@ -807,11 +807,11 @@
     </div>
     <p class="onboarding-version">利用規約バージョン <strong id="termsDialogVersion">—</strong></p>
     <div class="terms-scroll" tabindex="0">
-      <p>このアプリは、個人が開発し、基本無料で公開しているバスケットボール作戦作成アプリです。本アプリを利用する前に、以下の内容をご確認ください。</p>
+      <p id="termsIntroduction">このアプリは、個人が開発し、基本無料で公開しているバスケットボール作戦作成アプリです。本アプリを利用する前に、以下の内容をご確認ください。</p>
       <h3>1. 本アプリの利用</h3>
       <p>本アプリは、バスケットボールの作戦作成、保存、再生、共有用データの作成を補助する目的で提供します。利用者は、自身の責任において本アプリを利用してください。</p>
       <h3>2. 利用料金</h3>
-      <p>本アプリは、現在、基本無料で公開しています。ただし、通信費、端末費用、MicrosoftアカウントやOneDriveに関する費用などは、利用者の負担となります。将来的に提供方法や機能内容を変更する場合があります。</p>
+      <p id="termsPricing">本アプリは、現在、基本無料で公開しています。ただし、通信費、端末費用、MicrosoftアカウントやOneDriveに関する費用などは、利用者の負担となります。将来的に提供方法や機能内容を変更する場合があります。</p>
       <h3>3. 作戦データの保存</h3>
       <p>作戦データは、利用者本人が接続したMicrosoftアカウントのOneDriveへ保存されます。開発者のOneDriveへ保存されるものではありません。開発者は、利用者が作成した作戦内容を閲覧しません。</p>
       <h3>4. バックアップ</h3>
@@ -827,16 +827,16 @@
       <h3>9. 利用規約の変更</h3>
       <p>本規約は、必要に応じて変更する場合があります。重要な変更がある場合は、アプリ内で再度確認を求めます。</p>
       <h3>10. お問い合わせ</h3>
-      <p>不具合や要望は、開発者のInstagramなど、アプリ内で案内する方法からご連絡ください。</p>
+      <p id="termsContact">不具合や要望は、開発者のInstagramなど、アプリ内で案内する方法からご連絡ください。</p>
     </div>
-    <aside class="instagram-notice">
+    <aside id="termsInstagramPanel" class="instagram-notice">
       <p>このアプリは個人で開発し、基本無料で公開しています。今後も改善を続けていくため、よろしければInstagramをフォローして応援してください。</p>
       <strong>@yuge_u0</strong>
       <a class="button link-button" href="https://www.instagram.com/yuge_u0/" target="_blank" rel="noopener noreferrer">Instagramを開く</a>
     </aside>
     <div class="onboarding-checks">
       <label><input id="termsAcceptCheckbox" type="checkbox" /> 利用規約に同意します</label>
-      <label><input id="instagramFollowedCheckbox" type="checkbox" /> Instagramをフォローしました（任意）</label>
+      <label id="instagramFollowedLabel"><input id="instagramFollowedCheckbox" type="checkbox" /> Instagramをフォローしました（任意）</label>
     </div>
     <div class="dialog-actions">
       <button id="acceptTermsButton" class="button primary" type="button" disabled>同意して次へ</button>
