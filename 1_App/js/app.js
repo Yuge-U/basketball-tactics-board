@@ -175,7 +175,7 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
   "U15/Practice"
 ]);
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
-const APP_VERSION = "v65";
+const APP_VERSION = "v66";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
 const TERMS_VERSION = "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
@@ -1722,8 +1722,7 @@ function resizeCanvas() {
     canvasShell.style.aspectRatio = "auto";
     // 最大表示時は横幅指定を解除します。
     canvasShell.style.width = "100%";
-    // 通常表示で設定した高さを最大表示用へ更新します。
-    canvasShell.style.height = "100dvh";
+    canvasShell.style.height = "100%"; // 端末全体ではなく、安全領域を引いた親の高さに合わせる。
     // 最大表示時は配置指定を解除します。
     canvasShell.style.alignSelf = "stretch";
   }
@@ -4177,8 +4176,8 @@ function setFocusMode(enabled, useFullscreen = true) {
   if (isFocusMode) {
     // 最大表示へ入るたび、STEP一覧を標準の非表示へ戻します。
     state.focusShowSteps = false;
-    // ブラウザーが対応していれば全画面表示も試します。
-    if (useFullscreen) document.documentElement.requestFullscreen?.().catch(() => undefined);
+    const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)); // iPadのデスクトップ用表示も含めて判定する。
+    if (useFullscreen && !appleTouch) document.documentElement.requestFullscreen?.().catch(() => undefined); // iOSはWebView内に留まり、端末全画面への移動による表示とタッチ範囲のずれを避ける。
   } else if (document.fullscreenElement) {
     // 全画面表示中なら解除します。
     document.exitFullscreen?.().catch(() => undefined);
@@ -8042,7 +8041,19 @@ canvas.addEventListener("pointercancel", handlePointerUp);
 // Canvasのダブルクリックでテキスト編集を登録します。
 canvas.addEventListener("dblclick", handleCanvasDoubleClick);
 // ウィンドウサイズ変更時にCanvasを再調整します。
-window.addEventListener("resize", resizeCanvas);
+let focusResizeFrame = 0; // 回転途中に連続する再配置をまとめる。
+function scheduleCourtResize() { // 開閉・回転・表示領域変更を共通処理に渡す。
+  if (!isFocusMode) return resizeCanvas(); // 通常画面の従来の再計算を維持する。
+  if (focusResizeFrame) return; // 同じ描画フレームでの複数の通知をまとめる。
+  focusResizeFrame = requestAnimationFrame(() => { // レイアウト確定後の寸法を読む。
+    focusResizeFrame = 0; // 次の再配置を許可する。
+    if (isFocusMode && canvasShell.clientWidth && canvasShell.clientHeight) resizeCanvas(); // 非表示のタブや遷移中のゼロ寸法を除く。
+  }); // 再描画を終える。
+} // 寸法変更を処理した。
+window.addEventListener("resize", scheduleCourtResize); // 端末とアプリの表示枠の切替に追随する。
+const focusBoundsChanged = () => { if (isFocusMode) scheduleCourtResize(); }; // 拡大中に限り追加の変化を受け取る。
+window.visualViewport?.addEventListener("resize", focusBoundsChanged); // 回転後の可視領域の確定にも追随する。
+if (typeof ResizeObserver === "function") new ResizeObserver(focusBoundsChanged).observe(canvasShell); // タブと安全余白の変更だけでも描画座標を補正する。
 // キーボード操作を登録します。
 window.addEventListener("keydown", handleKeyDown);
 window.addEventListener("compositionstart", () => { shortcutCompositionActive = true; });

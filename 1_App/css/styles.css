@@ -1202,8 +1202,8 @@ body.board-focus .board-column {
 /* コート最大表示中はCanvas外枠を画面全体へ広げます。 */
 body.board-focus .canvas-shell {
   width: 100%;
-  height: 100dvh;
-  min-height: 100dvh;
+  height: 100%; /* 親が確保した表示領域を使う。 */
+  min-height: 0; /* 回転前の高さに拘束されないようにする。 */
   aspect-ratio: auto;
   border: 0;
   border-radius: 0;
@@ -3301,8 +3301,16 @@ body.editing-layout #layoutEditor {
 html { scroll-padding-left:var(--zo-l); scroll-padding-right:var(--zo-r); } /* フォーカス時の移動先も保護します。 */
 body .zou-notice { left:calc(12px + var(--zo-l)); right:calc(12px + var(--zo-r)); } /* 更新ボタンを安全領域に収めます。 */
 body dialog:modal:not(#recordingDialog) { left:var(--zo-l); right:var(--zo-r); max-width:calc(var(--zo-span) - 16px); box-sizing:border-box; } /* ダイアログの端の操作を保護します。 */
-body.board-focus .workspace { width:var(--zo-span); margin-inline:0; margin-left:var(--zo-l); } /* 拡大表示でもコートの操作領域を守ります。 */
-body.coaching-mode .workspace { right:var(--zo-r); left:0; } /* 固定表示でも安全な横幅を使用します。 */
+body.board-focus { --zo-t:env(safe-area-inset-top,0px); --zo-b:env(safe-area-inset-bottom,0px); } /* 上下も左右と同じ座標系で扱う。 */
+body.board-focus .app-shell { position:fixed; inset:0; min-height:0; } /* 通常画面のスクロールと最小高の影響を切り離す。 */
+body.board-focus .workspace { position:absolute; inset:var(--zo-t) var(--zo-r) var(--zo-b) var(--zo-l); width:auto; height:auto; margin:0; display:block; padding:0; } /* 安全余白を一度だけ差し引く。 */
+body.board-focus .canvas-shell { border-radius:0; } /* 回転直後も枠の角で操作を切らない。 */
+body.board-focus .focus-controls { top:12px; } /* 右上の再生・回転を安全枠の内側に配置する。 */
+body.board-focus .focus-editor-toggle { width:48px; height:48px; bottom:16px; right:16px; touch-action:manipulation; pointer-events:auto; z-index:22; } /* 鉛筆と閉じる操作を端から離し、描画処理から分離する。 */
+body.board-focus .focus-editor-panel,body.board-focus .focus-playback-settings-panel { bottom:72px; max-height:calc(100% - 84px); max-width:calc(100% - 36px); } /* パネルは画面内でスクロールさせ、鉛筆の場所を空ける。 */
+body.board-focus .focus-step-dock { bottom:16px; } /* 画面下の余白を重ねて加えない。 */
+@media (max-width:500px) { body.board-focus .focus-step-dock { bottom:72px; } } /* 縦画面ではSTEPを鉛筆の上に収める。 */
+body.board-focus:has(.focus-editor-panel.open) .shortcut-guide-toggle { visibility:hidden; } /* 編集パネルを操作中はヘルプボタンで入力を妨げない。 */
 body.board-focus .focus-controls { right:12px; max-width:calc(100% - 28px); } /* 縮めたコートの中で二重の余白を取りません。 */
 body .shortcut-guide,body .shortcut-guide-toggle { right:calc(12px + var(--zo-r)); max-width:calc(var(--zo-span) - 24px); } /* ヘルプの開閉を保証します。 */
 @media(max-width:820px) { body .mobile-brand-logo { right:calc(10px + var(--zo-r)); } body.board-focus .mobile-brand-logo { left:calc(10px + var(--zo-l))!important; } } /* 画面端のロゴをシステム表示から離します。 */
