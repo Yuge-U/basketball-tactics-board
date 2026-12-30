@@ -3116,11 +3116,11 @@ body.coaching-mode .mobile-brand-logo {
   background: #0b1420d9;
 }
 body.board-focus .shortcut-guide-toggle {
-  bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px));
+  bottom: calc(80px + var(--zo-b)); /* 鉛筆と同じ安全領域から測り、縦向きでも重ねない。 */
 }
 body.board-focus .shortcut-guide {
-  bottom: max(120px, calc(env(safe-area-inset-bottom) + 112px));
-  max-height: calc(100dvh - 140px);
+  bottom: calc(120px + var(--zo-b)); /* ヘルプ一覧もボタンと連動させる。 */
+  max-height: calc(100% - var(--zo-t) - var(--zo-b) - 140px); /* 上側の安全領域を守る。 */
 }
 .shortcut-guide {
   position: fixed;
@@ -3310,7 +3310,8 @@ body.board-focus .focus-editor-toggle { width:48px; height:48px; bottom:16px; ri
 body.board-focus .focus-editor-panel,body.board-focus .focus-playback-settings-panel { bottom:72px; max-height:calc(100% - 84px); max-width:calc(100% - 36px); } /* パネルは画面内でスクロールさせ、鉛筆の場所を空ける。 */
 body.board-focus .focus-step-dock { bottom:16px; } /* 画面下の余白を重ねて加えない。 */
 @media (max-width:500px) { body.board-focus .focus-step-dock { bottom:72px; } } /* 縦画面ではSTEPを鉛筆の上に収める。 */
-body.board-focus:has(.focus-editor-panel.open) .shortcut-guide-toggle { visibility:hidden; } /* 編集パネルを操作中はヘルプボタンで入力を妨げない。 */
+body.board-focus > .zou-notice { display:none; } /* 更新案内は拡大解除後に表示し、鉛筆の操作を遮らない。 */
+body.board-focus:has(.focus-editor-panel.open) :is(.shortcut-guide-toggle,.shortcut-guide) { visibility:hidden; } /* 編集パネルを操作中はヘルプボタンで入力を妨げない。 */
 body.board-focus .focus-controls { right:12px; max-width:calc(100% - 28px); } /* 縮めたコートの中で二重の余白を取りません。 */
 body .shortcut-guide,body .shortcut-guide-toggle { right:calc(12px + var(--zo-r)); max-width:calc(var(--zo-span) - 24px); } /* ヘルプの開閉を保証します。 */
 @media(max-width:820px) { body .mobile-brand-logo { right:calc(10px + var(--zo-r)); } body.board-focus .mobile-brand-logo { left:calc(10px + var(--zo-l))!important; } } /* 画面端のロゴをシステム表示から離します。 */

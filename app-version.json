@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "app": "CANVAS",
-  "buildId": "1a1b492e6ed79249e4d1817e66ee2a1ca6044eb04b3f27a365c8b06711537155",
+  "buildId": "98a0929ca2ec3aa0a339ec6b1a551bce0e95bb70d63c824884db032761f1b665",
   "files": [
     {
       "path": "1_App/css/styles.css",
-      "sha256": "e3281873215f2a7b1c551d1ebe19496f17f99efc91cd018169451b4a766972f2"
+      "sha256": "b9fb08ac8d6e8936c3b5ec2060f47d57fcf55549fd16a6435d882e51b9db5d09"
     },
     {
       "path": "1_App/img/zeroone_icon.png",
@@ -41,7 +41,7 @@
     },
     {
       "path": "Basketball_Tactics_Board.html",
-      "sha256": "1ff26476331e807c815b3f2480141365c6c329cb4fab852647a4269603f2fe7f"
+      "sha256": "a691c5e0f2bd8b4d1ec203d5c078c8a208f577cffa3fa7f2c66422f199e01ea5"
     },
     {
       "path": "apple-touch-zero-one-180-20261007m.png",
@@ -57,7 +57,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "374ae42d4e82b9400a55aa52280f29d5fdce269da3ed48c90726da3c6a69a87d"
+      "sha256": "182cf0093401bb63bb4cf6c5d6354fc4352ac8903634587d2237d9c3bbcfc826"
     },
     {
       "path": "manifest.webmanifest",
@@ -69,7 +69,7 @@
     },
     {
       "path": "service-worker.js",
-      "sha256": "13cc2f130f3205571c00b3bbfb6465619c07b292eb7baba7e8bb9440c636a75f"
+      "sha256": "491c923107c043af369f9642422c66cf839b923afb83bf83ac85dec66cce5074"
     },
     {
       "path": "zero-one-connection.css",

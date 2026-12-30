@@ -104,7 +104,7 @@ async function courtPoint(page, item) {
        const q=canvas.getBoundingClientRect(),p=focusEditorToggleButton.getBoundingClientRect(); // 表示位置を取得する。
        const x=p.left+p.width/2,y=p.top+p.height/2; // 鉛筆の中央を求める。
        const buttons=[...document.querySelectorAll('.focus-controls button,.focus-visibility-controls button,#focusEditorToggleButton')].filter(el=>el.offsetWidth&&!el.disabled); // ボタン単位で覆われていないことを調べる。
-       const misses=buttons.filter(el=>{const a=el.getBoundingClientRect();return !el.contains(document.elementFromPoint(a.left+a.width/2,a.top+a.height/2))}).map(el=>el.id); // 前面の受け取り先を確認する。
+       const misses=buttons.flatMap(el=>{const a=el.getBoundingClientRect(),hit=document.elementFromPoint(a.left+a.width/2,a.top+a.height/2);return el.contains(hit)?[]:[[innerWidth,innerHeight,el.id,hit?.id,hit?.className]]}); // 前面の受け取り先を確認する。
        return {rect:[q.left,q.top,q.width,q.height].map(Math.round),size:[canvas.width,canvas.height],ratio:devicePixelRatio,x,y,misses,calls:window.fullscreenCalls}; // 判定に使う寸法を返す。
       }); // 計測を終える。
       assert.deepEqual(m.rect,[l,t,width-l-r,height-t-b]); // 画面の外へコートがはみ出さないことを検証する。
