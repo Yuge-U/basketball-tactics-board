@@ -1,0 +1,47 @@
+name: Check public web restore with synthetic accounts # 既存の検証手順を独立した作業コピーで再現する。
+on: # 公開サイトへの書き込みを行わない。
+  push: # 検証手順の変更時だけ実行する。
+    branches: ["qa/web-connection-restore"] # 試作だけを対象にする。
+permissions: # 読み取り以外は許可しない。
+  contents: read # スナップショットを取得する。
+jobs: # 生成されたバイト列と設定を照合する。
+  practice: # PRACTICEだけ旧版の再構築が必要になる。
+    runs-on: ubuntu-24.04 # Linuxで検査する。
+    timeout-minutes: 8 # 検証時間を制限する。
+    steps: # すべての参照を既知のコミットに固定する。
+      - uses: actions/checkout@v5 # テストコードを取得する。
+        with: {persist-credentials: false} # 認証情報を残さない。
+      - uses: actions/checkout@v5 # 公開ソースを作業コピーに取得する。
+        with: # 生成元を指定する。
+          repository: Yuge-U/zero-one-practice-lab # 練習アプリを取得する。
+          ref: 94144b94aa7e7966d2e4f1835f2a227b0459238a # 更新候補をコミットで固定する。
+          path: draft # 既存ファイルを保護する。
+          persist-credentials: false # 認証情報を残さない。
+      - uses: actions/checkout@v5 # release-lockに指定された上流を取得する。
+        with: # 固定のソースだけを利用する。
+          repository: Yuge-U/basketball-tactics-board # 元の計画ツールがある版を使う。
+          ref: b9390aa320ec39a19f649849a1111e26e4968453 # 旧版のSHAを照合する。
+          path: draft/upstream # 標準ビルドが想定する階層を使う。
+          persist-credentials: false # 認証は不要になる。
+      - run: python3 -m venv "$RUNNER_TEMP/image" && "$RUNNER_TEMP/image/bin/pip" install Pillow && echo "IMAGE_PYTHON=$RUNNER_TEMP/image/bin/python" >> "$GITHUB_ENV" # 既存の画像検査用に環境を作る。
+      - uses: actions/checkout@v5 # 検証用のWeb版を取得する。
+        with: # 本番URLに書き込みを行わない。
+          repository: Yuge-U/basketball-tactics-board # 既存の公開リポジトリを指定する。
+          ref: 75f03f583526e694ac07e91420903f7ddcab4471 # 候補コードのみに固定する。
+          path: w1 # 他アプリと検査環境を分ける。
+          persist-credentials: false # Git認証情報を残さない。
+      - uses: actions/checkout@v5 # 検証用のWeb版を取得する。
+        with: # 本番URLに書き込みを行わない。
+          repository: Yuge-U/zero-one-roster # 既存の公開リポジトリを指定する。
+          ref: 5dddd1332684efa03d0274dd3d66056a349da21b # 候補コードのみに固定する。
+          path: w2 # 他アプリと検査環境を分ける。
+          persist-credentials: false # Git認証情報を残さない。
+      - uses: actions/checkout@v5 # 検証用のWeb版を取得する。
+        with: # 本番URLに書き込みを行わない。
+          repository: Yuge-U/zero-one-terminology # 既存の公開リポジトリを指定する。
+          ref: 3de6336867ca2a336d81294f0785292a1255a18b # 候補コードのみに固定する。
+          path: w4 # 他アプリと検査環境を分ける。
+          persist-credentials: false # Git認証情報を残さない。
+      - run: cd draft && node tools/build-release.mjs && node production/prepare.mjs && cp -r _site ../w3 # 認証処理と配信物を実際の版で再構成する。
+      - run: npm install --no-save --prefix test-web-account playwright@1.63.0 && test-web-account/node_modules/.bin/playwright install --with-deps webkit # iOSに近いWebKitを準備する。
+      - run: node test-web-account/entry.cjs # 本人やMicrosoftのデータに触れず画面操作を確認する。
