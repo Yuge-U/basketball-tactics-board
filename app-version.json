@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "app": "CANVAS",
-  "buildId": "7f558bb48d6c41ee08ef343565dbd33b8dd699f94d7a8458dd1d58c14e9c9bb6",
+  "buildId": "c1b5c1b499563e3d4f840355a74db639c0074d5af908e944e3404dccd3ce4ace",
   "files": [
     {
       "path": "1_App/css/styles.css",
-      "sha256": "a7b6ab4c7560acb1f1888c5d4ec570e093622be76ee7b166df13144c0124f632"
+      "sha256": "7ba2265ff2fa76f2b021d9ed394d8bdd4f8ca3188ea2bed54744d8784cdd857a"
     },
     {
       "path": "1_App/img/zeroone_icon.png",
@@ -17,7 +17,7 @@
     },
     {
       "path": "1_App/js/app.js",
-      "sha256": "f7ea21f3e0207da5ad19419486b5a21348bde198310680039cc9bf9b79a7b569"
+      "sha256": "ffec7558fbd3ebde2392be153ef35c5635adf9c422fcbda4e0111a20331287e2"
     },
     {
       "path": "1_App/js/folder-access.js",
@@ -41,7 +41,7 @@
     },
     {
       "path": "Basketball_Tactics_Board.html",
-      "sha256": "ee6a8795c35fd1d9577818292725a0cc7a70cdebd14d7d57b3408b661f2e496e"
+      "sha256": "422675f013b586187a4aed92d6c4bbc42b9fe832008a4a939125e9307f87ee8d"
     },
     {
       "path": "apple-touch-zero-one-180-20261007m.png",
@@ -57,7 +57,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "d9aceef3970f3c9c5b2f0177efa1177bf2d915e98582f481d2bcfda173a62de7"
+      "sha256": "691e4872b9649a2aa0ecc4af5c55950cc8379d45420443bd0cca8479d7dd891f"
     },
     {
       "path": "manifest.webmanifest",
@@ -69,7 +69,7 @@
     },
     {
       "path": "service-worker.js",
-      "sha256": "081ee20e7710d577dbc5c1e48c32c4246c06e4a178bb18b05bb02b56876580dd"
+      "sha256": "01cf7bb0d7bed0b35021c82f0df152bd39e6b01d81d2eb1988460dcfe2c825c6"
     },
     {
       "path": "zero-one-connection.css",
