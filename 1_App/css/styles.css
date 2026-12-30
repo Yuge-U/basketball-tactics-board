@@ -2706,9 +2706,9 @@ body.board-focus .focus-controls {
 @supports (padding: max(0px)) {
   .library-dialog {
     margin-top: max(8px, env(safe-area-inset-top));
-    margin-right: max(8px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
+    margin-right: 8px; /* 左右の安全余白はモーダルの位置で確保します。 */
     margin-bottom: max(8px, env(safe-area-inset-bottom));
-    margin-left: max(8px, var(--zo-l)); /* 端末の左右余白を共通値で参照します。 */
+    margin-left: 8px; /* 左右の安全余白はモーダルの位置で確保します。 */
   }
 }
 
