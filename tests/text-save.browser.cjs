@@ -87,6 +87,40 @@ async function courtPoint(page, item) {
     await page.goto(base+config.entry+'?brand=20261007k');
     await page.waitForFunction(()=>document.documentElement.dataset.appReady==='true'&&!document.querySelector('dialog[open]'));
     await visibleApp(page);
+    if(config.name==='touch')await check(label,'拡大中の開閉・両方向の回転と鉛筆のタップ',async()=>{ // 画面の回転中も同じ作戦を使う。
+     await page.evaluate(()=>{ // WKWebViewが提供する全画面切替の呼び出しを記録する。
+      Object.defineProperty(navigator,'userAgent',{configurable:true,value:'Mozilla/5.0 (iPhone; CPU iPhone OS 27_4 like Mac OS X) AppleWebKit/605.1.15 Mobile'}); // テスト画面だけiPhoneとして判定する。
+      window.fullscreenCalls=0; // OS全画面への遷移回数を測る。
+      Object.defineProperty(document.documentElement,'requestFullscreen',{configurable:true,value:async()=>{window.fullscreenCalls++}}); // 呼び出した時点で記録する。
+     }); // テスト環境の設定を終える。
+     await page.locator('#maximizeCourtButton').tap(); // 実際の拡大ボタンから開始する。
+     await page.waitForSelector('body.board-focus #focusEditorToggleButton'); // フォーカスモードに入るまで待つ。
+     const cases=[[440,705,0,0,0,0],[669,951,0,84,0,52],[951,669,0,84,0,52],[951,669,84,0,0,52],[867,617,0,0,0,0],[951,669,0,0,0,0],[951,669,0,84,0,52],[460,674,0,0,52,72],[674,460,84,84,0,36],[506,424,0,0,0,0],[418,424,0,0,0,0],[382,330,0,0,0,0],[360,570,0,0,0,0],[390,844,0,0,0,0]]; // 大画面・外画面・アプリ枠・分割・遅れて確定する余白を再現する。
+     for(const [width,height,l,r,t,b] of cases){ // 画面の再読み込みを挟まず順に切り替える。
+      await page.setViewportSize({width,height}); // 表示領域を変更する。
+      await page.evaluate(insets=>{for(const [k,v] of Object.entries(insets))document.body.style.setProperty('--zo-'+k,v+'px')},{l,r,t,b}); // システムの余白を模擬する。
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))); // 画面と描画領域の再配置を待つ。
+      const m=await page.evaluate(()=>{ // 物理的なタップ位置と描画面の一致を調べる。
+       const q=canvas.getBoundingClientRect(),p=focusEditorToggleButton.getBoundingClientRect(); // 表示位置を取得する。
+       const x=p.left+p.width/2,y=p.top+p.height/2; // 鉛筆の中央を求める。
+       const buttons=[...document.querySelectorAll('.focus-controls button,.focus-visibility-controls button,#focusEditorToggleButton')].filter(el=>el.offsetWidth&&!el.disabled); // ボタン単位で覆われていないことを調べる。
+       const misses=buttons.flatMap(el=>{const a=el.getBoundingClientRect(),hit=document.elementFromPoint(a.left+a.width/2,a.top+a.height/2);return el.contains(hit)?[]:[[innerWidth,innerHeight,el.id,hit?.id,hit?.className]]}); // 前面の受け取り先を確認する。
+       return {rect:[q.left,q.top,q.width,q.height].map(Math.round),size:[canvas.width,canvas.height],ratio:devicePixelRatio,x,y,misses,calls:window.fullscreenCalls}; // 判定に使う寸法を返す。
+      }); // 計測を終える。
+      assert.deepEqual(m.rect,[l,t,width-l-r,height-t-b]); // 画面の外へコートがはみ出さないことを検証する。
+      assert.deepEqual(m.size,m.rect.slice(2).map(n=>Math.round(n*m.ratio))); // 回転後の描画バッファの一致を確認する。
+      assert.equal(m.calls,0);assert.deepEqual(m.misses,[]); // アプリ外の全面表示や操作の重なりを検出する。
+      assert(m.x<=width-r-36&&m.y<=height-b-36); // 物理的な画面端の操作を避ける。
+      for(const opened of [true,false]){ // 鉛筆と同じ位置で開閉できることを調べる。
+       await page.touchscreen.tap(m.x,m.y); // 要素へ直接命令せず実座標をタップする。
+       await page.waitForFunction(expected=>focusEditorToggleButton.getAttribute('aria-expanded')===String(expected),opened,{timeout:2000}); // 操作が反映されたことを確認する。
+       assert.equal(await page.locator('#focusEditorPanel').isVisible(),opened); // 編集パネルの表示も確認する。
+      } // 1画面分の検証を終える。
+     } // 回転試験を終える。
+     await page.locator('#exitFocusButton').tap(); // 通常表示に戻す。
+     await page.waitForFunction(()=>!isFocusMode); // 解除を確認する。
+     await page.evaluate(()=>{delete navigator.userAgent;delete document.documentElement.requestFullscreen;for(const k of ['l','r','t','b'])document.body.style.removeProperty('--zo-'+k)}); // テスト専用設定を取り除く。
+    }); // 既存の描画・保存試験へ戻る。
     await page.locator('#maximizeCourtButton').click();
     await page.waitForFunction(()=>document.body.classList.contains('board-focus')&&canvas.width>0);
     await page.locator('#focusEditorToggleButton').click();
@@ -100,7 +134,7 @@ async function courtPoint(page, item) {
       console.log('BASELINE',label,JSON.stringify({nativePrompts:prompts,unchangedSizeAllocations:await page.evaluate(()=>canvasAllocations)}));
       continue;
     }
-    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v65');}); // 新版の表示番号を検証する。
+    await check(label,'T01 expanded text uses in-app input',async()=>{await page.locator('#courtTextDialog').waitFor({state:'visible'});assert.equal(prompts,0);assert(await page.evaluate(()=>isFocusMode));assert.equal(await page.locator('#currentAppVersion').textContent(),'v66');}); // 新版の表示番号を検証する。
     if(config.name==='desktop')await page.screenshot({path:path.join(root,'reports','text-save',engine+'-text-entry.png')});
     const input=page.locator('#courtTextInput');
     await input.fill('スクリーン ');await input.pressSequentially('123');
