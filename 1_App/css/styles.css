@@ -2706,9 +2706,9 @@ body.board-focus .focus-controls {
 @supports (padding: max(0px)) {
   .library-dialog {
     margin-top: max(8px, env(safe-area-inset-top));
-    margin-right: max(8px, env(safe-area-inset-right));
+    margin-right: max(8px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
     margin-bottom: max(8px, env(safe-area-inset-bottom));
-    margin-left: max(8px, env(safe-area-inset-left));
+    margin-left: max(8px, var(--zo-l)); /* 端末の左右余白を共通値で参照します。 */
   }
 }
 
@@ -3006,25 +3006,25 @@ body.mobile-layout .panel-card {
 @supports (padding: max(0px)) {
   .topbar {
     padding-top: max(6px, env(safe-area-inset-top));
-    padding-right: max(10px, env(safe-area-inset-right));
-    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
+    padding-left: max(10px, var(--zo-l)); /* 端末の左右余白を共通値で参照します。 */
   }
 
   body.mobile-layout .topbar {
     padding-top: max(6px, env(safe-area-inset-top));
-    padding-right: max(8px, env(safe-area-inset-right));
-    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
+    padding-left: max(8px, var(--zo-l)); /* 端末の左右余白を共通値で参照します。 */
   }
 
   body.mobile-layout .workspace {
-    padding-right: max(6px, env(safe-area-inset-right));
+    padding-right: max(6px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
     padding-bottom: max(2px, env(safe-area-inset-bottom));
-    padding-left: max(6px, env(safe-area-inset-left));
+    padding-left: max(6px, var(--zo-l)); /* 端末の左右余白を共通値で参照します。 */
   }
 
   body.board-focus .focus-controls {
     top: max(12px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
+    right: max(12px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
   }
 
   body.board-focus .focus-step-dock {
@@ -3105,7 +3105,7 @@ body.coaching-mode .mobile-brand-logo {
 /* 一覧は必要な時だけ画面の隅に表示し、再生・編集を妨げません。 */
 .shortcut-guide-toggle {
   position: fixed;
-  right: max(12px, env(safe-area-inset-right));
+  right: max(12px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
   bottom: max(12px, env(safe-area-inset-bottom));
   z-index: 41;
   width: 32px;
@@ -3124,7 +3124,7 @@ body.board-focus .shortcut-guide {
 }
 .shortcut-guide {
   position: fixed;
-  right: max(12px, env(safe-area-inset-right));
+  right: max(12px, var(--zo-r)); /* 端末の左右余白を共通値で参照します。 */
   bottom: max(52px, calc(env(safe-area-inset-bottom) + 44px));
   z-index: 42;
   width: min(410px, calc(100vw - 24px));
@@ -3238,7 +3238,7 @@ body.editing-layout #layoutEditor {
   max-height: none;
   margin: 0;
   border: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) var(--zo-r) env(safe-area-inset-bottom) var(--zo-l); /* 端末の左右余白を共通値で参照します。 */
   overflow: hidden;
   background: var(--surface);
   color: var(--text);
