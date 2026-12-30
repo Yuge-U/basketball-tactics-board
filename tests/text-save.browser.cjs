@@ -94,7 +94,7 @@ async function courtPoint(page, item) {
       Object.defineProperty(document.documentElement,'requestFullscreen',{configurable:true,value:async()=>{window.fullscreenCalls++}}); // 呼び出した時点で記録する。
      }); // テスト環境の設定を終える。
      await page.locator('#maximizeCourtButton').tap(); // 実際の拡大ボタンから開始する。
-     await page.waitForSelector('body.board-focus'); // フォーカスモードに入るまで待つ。
+     await page.waitForSelector('body.board-focus #focusEditorToggleButton'); // フォーカスモードに入るまで待つ。
      const cases=[[440,705,0,0,0,0],[669,951,0,84,0,52],[951,669,0,84,0,52],[951,669,84,0,0,52],[867,617,0,0,0,0],[951,669,0,0,0,0],[951,669,0,84,0,52],[460,674,0,0,52,72],[674,460,84,84,0,36],[506,424,0,0,0,0],[418,424,0,0,0,0],[382,330,0,0,0,0],[360,570,0,0,0,0],[390,844,0,0,0,0]]; // 大画面・外画面・アプリ枠・分割・遅れて確定する余白を再現する。
      for(const [width,height,l,r,t,b] of cases){ // 画面の再読み込みを挟まず順に切り替える。
       await page.setViewportSize({width,height}); // 表示領域を変更する。
