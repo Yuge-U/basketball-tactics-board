@@ -177,7 +177,10 @@ const DEFAULT_SAVE_FOLDERS = Object.freeze([
 // 配布版の画面・バックアップ・キャッシュで共通利用するアプリバージョンです。
 const APP_VERSION = "v66";
 // 利用規約は、この値を変更すると同意済み端末にも再表示されます。
-const TERMS_VERSION = "1.0";
+// CANVAS単独有料版だけがdocumentStartで注入する明示フラグを使用します。統合版の認証ブリッジでは有料版と判定しません。
+const NATIVE_CANVAS_TERMS = window.ZeroOneAppStoreBuild === true;
+// アプリ版のみ改定し、Web版の規約バージョンと既存同意は変更しません。
+const TERMS_VERSION = NATIVE_CANVAS_TERMS ? "1.1" : "1.0";
 // 操作ガイドは、この値を変更すると完了済み端末にも再表示されます。
 const GUIDE_VERSION = "1.0";
 const TERMS_STORAGE_KEY = "basketball-tactics-terms-v1";
@@ -186,11 +189,11 @@ const BACKUP_FORMAT = "basketball-tactics-board-backup";
 const BACKUP_FORMAT_VERSION = 1;
 const MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024;
 const GUIDE_PAGES = [
-  {
+  ...(!NATIVE_CANVAS_TERMS ? [{
     icon: "⌂",
     title: "ホーム画面へ追加",
     body: "このアプリは、ブラウザからホーム画面へ追加すると、通常のアプリのようにすぐ起動できます。\n\niPadやiPhoneでは、Safariの共有ボタンから「ホーム画面に追加」を選択してください。\n\nすでにホーム画面から起動している場合は、この手順は不要です。"
-  },
+  }] : []),
   {
     icon: "☁",
     title: "OneDriveへ接続",
@@ -6615,14 +6618,28 @@ function updateTermsAgreementDisplay() {
   }
 }
 
+// アプリ版では有料販売と矛盾する文言を置き換え、SNS確認を規約同意から分離します。
+function applyNativeTermsCopy() {
+  if (!NATIVE_CANVAS_TERMS) return;
+  document.getElementById("termsIntroduction").textContent = "このアプリは、個人が開発したバスケットボール作戦作成アプリです。本アプリを利用する前に、以下の内容をご確認ください。";
+  document.getElementById("termsPricing").textContent = "本アプリの購入価格はApp Storeの表示をご確認ください。通信費、端末費用、MicrosoftアカウントやOneDriveに関する費用などは、利用者の負担となります。";
+  document.getElementById("termsContact").textContent = "不具合や要望は、App Storeに掲載されるサポート窓口からご連絡ください。";
+  // アプリ版ではInstagramの案内・リンク自体を規約画面から削除します。
+  document.getElementById("termsInstagramPanel")?.remove();
+  // フォロー済みの自己申告はアプリ版で表示せず、保存もしません。
+  instagramFollowedCheckbox.checked = false;
+  document.getElementById("instagramFollowedLabel")?.remove();
+}
+
 function openTermsDialog(required = false) {
+  applyNativeTermsCopy();
   const record = readStoredRecord(TERMS_STORAGE_KEY);
   termsRequired = required;
   if (oneDriveDialog?.open) oneDriveDialog.close();
   if (settingsDialog?.open) settingsDialog.close();
   closeTermsButton.hidden = required;
   termsAcceptCheckbox.checked = record?.version === TERMS_VERSION;
-  instagramFollowedCheckbox.checked = Boolean(record?.instagramFollowed);
+  if (!NATIVE_CANVAS_TERMS) instagramFollowedCheckbox.checked = Boolean(record?.instagramFollowed);
   acceptTermsButton.disabled = !termsAcceptCheckbox.checked;
   if (!termsDialog.open) termsDialog.showModal();
 }
@@ -8232,7 +8249,7 @@ acceptTermsButton?.addEventListener("click", () => {
   localStorage.setItem(TERMS_STORAGE_KEY, JSON.stringify({
     version: TERMS_VERSION,
     acceptedAt: new Date().toISOString(),
-    instagramFollowed: Boolean(instagramFollowedCheckbox.checked)
+    ...(!NATIVE_CANVAS_TERMS ? { instagramFollowed: Boolean(instagramFollowedCheckbox.checked) } : {})
   }));
   termsRequired = false;
   termsDialog.close();
